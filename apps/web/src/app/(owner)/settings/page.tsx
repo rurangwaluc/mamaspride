@@ -25,7 +25,7 @@ export default async function SettingsPage() {
   ]);
 
   const safeSettings = {
-    businessName: settings?.businessName || "Mama's Pride Shop",
+    businessName: settings?.businessName || "Mama's Pride Boutique",
     ownerName: owner.name || settings?.ownerName || 'Owner',
     phone: owner.phone || settings?.phone || '',
     address: settings?.address || '',

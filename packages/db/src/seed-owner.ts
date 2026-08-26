@@ -6,7 +6,8 @@ import { db, queryClient } from './client.ts';
 const ownerEmail = process.env.OWNER_EMAIL || 'owner@mamaspride.local';
 const ownerPassword = process.env.OWNER_PASSWORD || 'Owner@12345';
 const ownerName = process.env.OWNER_NAME || "Jesca MBABAZI";
-const businessName = process.env.BUSINESS_NAME || "Mama's Pride Shop";
+const businessName = process.env.BUSINESS_NAME || "Mama's Pride Boutique";
+const businessPhone = process.env.BUSINESS_PHONE || '0798981520';
 
 const employeeEmail = process.env.EMPLOYEE_EMAIL;
 const employeePassword = process.env.EMPLOYEE_PASSWORD || 'Employee@12345';
@@ -77,6 +78,7 @@ async function main() {
     await db.insert(businessSettings).values({
       businessName,
       ownerName,
+      phone: businessPhone,
       currency: 'RWF',
     });
   } else {
@@ -85,6 +87,7 @@ async function main() {
       .set({
         businessName,
         ownerName,
+        phone: businessPhone,
         updatedAt: new Date(),
       })
       .where(eq(businessSettings.id, existingSettings.id));

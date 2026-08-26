@@ -1,3 +1,3 @@
-# Mama's Pride Shop
+# Mama's Pride Boutique
 
-Internal retail management system for Mama's Pride Shop.
+Internal retail management system for Mama's Pride Boutique.

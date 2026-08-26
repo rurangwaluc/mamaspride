@@ -71,7 +71,7 @@ function getPageName(pathname: string) {
     return { eyebrow: 'Reports', title: 'Reports' };
   }
 
-  return { eyebrow: 'Menu', title: "Mama's Pride Shop" };
+  return { eyebrow: 'Menu', title: "Mama's Pride Boutique" };
 }
 
 type AppHeaderProps = {

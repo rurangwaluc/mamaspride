@@ -16,11 +16,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Mama's Pride Shop",
+  title: "Mama's Pride Boutique",
   description:
-    "Sales, stock, customers, unpaid sales, expenses, money, and reports for Mama's Pride Shop.",
+    "Sales, stock, customers, unpaid sales, expenses, money, and reports for Mama's Pride Boutique.",
   manifest: '/manifest.webmanifest',
-  applicationName: "Mama's Pride Shop",
+  applicationName: "Mama's Pride Boutique",
   appleWebApp: {
     capable: true,
     title: "Mama's Pride",

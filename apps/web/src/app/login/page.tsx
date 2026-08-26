@@ -22,7 +22,7 @@ export default async function LoginPage() {
             </div>
             <div className="min-w-0">
               <p className="text-sm font-black uppercase tracking-[0.18em] text-[var(--text)]">
-                Mama&apos;s Pride Shop
+                Mama&apos;s Pride Boutique
               </p>
               <p className="text-xs font-bold text-[var(--muted)]">
                 Owner and employee access

@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Mama's Pride Shop",
+    name: "Mama's Pride Boutique",
     short_name: "Mama's Pride",
     description:
       'Internal shop system for sales, stock, customers, expenses, and reports.',
