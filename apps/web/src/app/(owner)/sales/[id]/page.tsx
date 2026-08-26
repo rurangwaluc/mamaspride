@@ -37,9 +37,6 @@ function paymentName(value: string) {
   return names[value] || value;
 }
 
-function priceTypeName(value: string) {
-  return value === 'WHOLESALE' ? 'Wholesale' : 'Retail';
-}
 
 function movementName(value: string) {
   const names: Record<string, string> = {
@@ -169,7 +166,6 @@ export default async function SaleDetailPage({ params }: SaleDetailPageProps) {
                 <thead className="border-b border-neutral-200 bg-[#FAFAFC] text-[11px] font-black uppercase tracking-[0.14em] text-[#6B7280] dark:border-[#343434] dark:bg-[#161616] dark:text-[#A3A3A3]">
                   <tr>
                     <th className="px-4 py-3">Item</th>
-                    <th className="px-4 py-3">Type</th>
                     <th className="px-4 py-3">Qty</th>
                     <th className="px-4 py-3">Price</th>
                     <th className="px-4 py-3">Cost</th>
@@ -186,9 +182,6 @@ export default async function SaleDetailPage({ params }: SaleDetailPageProps) {
                         <p className="mt-1 text-xs font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
                           Line total: {money(item.lineTotal)}
                         </p>
-                      </td>
-                      <td className="px-4 py-4 align-top font-black text-[var(--primary)]">
-                        {priceTypeName(item.priceType)}
                       </td>
                       <td className="px-4 py-4 align-top font-black text-[#222222] dark:text-[#F5F5F5]">
                         {item.quantity}
@@ -220,7 +213,7 @@ export default async function SaleDetailPage({ params }: SaleDetailPageProps) {
                         {item.itemName}
                       </p>
                       <p className="mt-1 text-xs font-bold text-[var(--primary)]">
-                        {priceTypeName(item.priceType)} / Qty {item.quantity}
+                        Qty {item.quantity}
                       </p>
                     </div>
                     <p className="shrink-0 text-sm font-black text-[#222222] dark:text-[#F5F5F5]">

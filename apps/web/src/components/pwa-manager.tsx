@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 
 declare global {
   interface WindowEventMap {
-    'sisters:pwa-update-ready': CustomEvent;
+    'mamas-pride:pwa-update-ready': CustomEvent;
   }
 }
 
@@ -12,8 +12,8 @@ type PwaManagerProps = {
   deploymentVersion: string;
 };
 
-const DEPLOYMENT_RELOAD_KEY = 'sisters:deployment-reload';
-const ACTION_RELOAD_KEY = 'sisters:server-action-reload';
+const DEPLOYMENT_RELOAD_KEY = 'mamas-pride:deployment-reload';
+const ACTION_RELOAD_KEY = 'mamas-pride:server-action-reload';
 
 function getErrorMessage(value: unknown) {
   if (value instanceof Error) {
@@ -155,7 +155,7 @@ export function PwaManager({ deploymentVersion }: PwaManagerProps) {
 
         if (registration.waiting) {
           window.dispatchEvent(
-            new CustomEvent('sisters:pwa-update-ready'),
+            new CustomEvent('mamas-pride:pwa-update-ready'),
           );
         }
 
@@ -172,7 +172,7 @@ export function PwaManager({ deploymentVersion }: PwaManagerProps) {
               navigator.serviceWorker.controller
             ) {
               window.dispatchEvent(
-                new CustomEvent('sisters:pwa-update-ready'),
+                new CustomEvent('mamas-pride:pwa-update-ready'),
               );
             }
           });

@@ -22,7 +22,6 @@ export type SaleState = {
 type SaleLine = {
   item: typeof products.$inferSelect;
   quantity: number;
-  priceType: 'RETAIL' | 'WHOLESALE';
   unitPrice: number;
   unitCost: number;
   lineTotal: number;
@@ -42,52 +41,32 @@ function moneyNumber(value: string | number | null | undefined) {
   return Number(value || 0);
 }
 
-function getProductRetailPrice(item: typeof products.$inferSelect) {
+function getProductSellingPrice(item: typeof products.$inferSelect) {
   return moneyNumber(item.sellingPrice);
-}
-
-function getProductWholesalePrice(item: typeof products.$inferSelect) {
-  return moneyNumber(item.wholesalePrice);
 }
 
 function getProductCost(item: typeof products.$inferSelect) {
   return moneyNumber(item.buyingPrice);
 }
 
-function getLinePrice(item: typeof products.$inferSelect, line: { priceType: 'RETAIL' | 'WHOLESALE'; unitPrice?: string }) {
+function getLinePrice(
+  item: typeof products.$inferSelect,
+  line: { unitPrice?: string },
+) {
   if (item.itemType === 'SERVICE') {
     return moneyNumber(line.unitPrice);
   }
 
-  if (line.priceType === 'WHOLESALE') {
-    return getProductWholesalePrice(item);
-  }
-
-  return getProductRetailPrice(item);
+  return getProductSellingPrice(item);
 }
 
-function validateProductPrice(item: typeof products.$inferSelect, line: { priceType: 'RETAIL' | 'WHOLESALE'; quantity: number }) {
+function validateProductPrice(item: typeof products.$inferSelect) {
   if (item.itemType === 'SERVICE') {
     return;
   }
 
-  const retailPrice = getProductRetailPrice(item);
-  const wholesalePrice = getProductWholesalePrice(item);
-
-  if (line.priceType === 'RETAIL' && retailPrice <= 0) {
-    throw new Error(`${item.name} does not have a retail price.`);
-  }
-
-  if (line.priceType === 'WHOLESALE') {
-    if (wholesalePrice <= 0) {
-      throw new Error(`${item.name} does not have a wholesale price.`);
-    }
-
-    if (item.wholesaleMinQuantity > 0 && line.quantity < item.wholesaleMinQuantity) {
-      throw new Error(
-        `${item.name} wholesale starts from ${item.wholesaleMinQuantity} ${item.unit}.`,
-      );
-    }
+  if (getProductSellingPrice(item) <= 0) {
+    throw new Error(`${item.name} does not have a selling price.`);
   }
 }
 
@@ -209,13 +188,9 @@ export async function createSaleAction(
         throw new Error('One item is not available.');
       }
 
-      validateProductPrice(item, {
-        priceType: line.priceType,
-        quantity: line.quantity,
-      });
+      validateProductPrice(item);
 
       const unitPrice = getLinePrice(item, {
-        priceType: line.priceType,
         unitPrice: line.unitPrice,
       });
 
@@ -230,7 +205,6 @@ export async function createSaleAction(
       return {
         item,
         quantity: line.quantity,
-        priceType: line.priceType,
         unitPrice,
         unitCost,
         lineTotal,
@@ -359,7 +333,6 @@ export async function createSaleAction(
           itemName: line.item.name,
           itemType: line.item.itemType,
           quantity: line.quantity,
-          priceType: line.priceType,
           unitPrice: toMoney(line.unitPrice),
           unitCost: toMoney(line.unitCost),
           lineTotal: toMoney(line.lineTotal),

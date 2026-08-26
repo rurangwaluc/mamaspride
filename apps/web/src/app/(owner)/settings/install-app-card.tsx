@@ -58,7 +58,7 @@ export function InstallAppCard() {
     );
 
     window.addEventListener(
-      'sisters:pwa-update-ready',
+      'mamas-pride:pwa-update-ready',
       handleUpdate,
     );
 
@@ -74,7 +74,7 @@ export function InstallAppCard() {
       );
 
       window.removeEventListener(
-        'sisters:pwa-update-ready',
+        'mamas-pride:pwa-update-ready',
         handleUpdate,
       );
     };

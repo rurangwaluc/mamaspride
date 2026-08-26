@@ -14,7 +14,6 @@ const optionalMoneySchema = z
 export const saleLineItemSchema = z.object({
   productId: z.string().uuid('Choose an item.'),
   quantity: z.number().int().min(1),
-  priceType: z.enum(['RETAIL', 'WHOLESALE']).default('RETAIL'),
   unitPrice: optionalMoneySchema,
 });
 

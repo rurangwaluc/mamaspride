@@ -88,16 +88,8 @@ function productDetails(item: {
   return [item.customerType, item.size, item.color].filter(Boolean).join(' / ');
 }
 
-function productValue(item: {
-  sellingPrice: string;
-  wholesalePrice: string;
-  quantity: number;
-}) {
-  const retail = Number(item.sellingPrice);
-  const wholesale = Number(item.wholesalePrice);
-  const price = retail > 0 ? retail : wholesale;
-
-  return price * item.quantity;
+function productValue(item: { sellingPrice: string; quantity: number }) {
+  return Number(item.sellingPrice || 0) * item.quantity;
 }
 
 export default async function StockPage({ searchParams }: StockPageProps) {

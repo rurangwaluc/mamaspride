@@ -101,23 +101,19 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
   const mobileHasMore = filteredItems.length > mobileItems.length;
 
   const productCount = filteredItems.length;
-  const lowStockCount = filteredItems.filter((item) => item.quantity <= item.minQuantity).length;
-  const stockValue = filteredItems.reduce((sum, item) => {
-    const retail = Number(item.sellingPrice);
-    const wholesale = Number(item.wholesalePrice);
-    const price = retail > 0 ? retail : wholesale;
-
-    return sum + price * item.quantity;
-  }, 0);
-  const wholesaleReady = filteredItems.filter(
-    (item) => Number(item.wholesalePrice) > 0 && item.wholesaleMinQuantity > 0,
+  const lowStockCount = filteredItems.filter(
+    (item) => item.quantity > 0 && item.quantity <= item.minQuantity,
+  ).length;
+  const outOfStockCount = filteredItems.filter((item) => item.quantity <= 0).length;
+  const priceNeededCount = filteredItems.filter(
+    (item) => Number(item.sellingPrice || 0) <= 0,
   ).length;
 
   const summary = [
     { label: 'Products', value: productCount, helper: 'Items in the shop' },
-    { label: 'Low stock', value: lowStockCount, helper: 'Check these first' },
-    { label: 'Wholesale', value: wholesaleReady, helper: 'Items with wholesale price' },
-    { label: 'Stock value', value: money(stockValue), helper: 'Available value' },
+    { label: 'Low stock', value: lowStockCount, helper: 'Needs attention soon' },
+    { label: 'Out of stock', value: outOfStockCount, helper: 'Needs restocking' },
+    { label: 'Price needed', value: priceNeededCount, helper: 'Cannot be sold yet' },
   ];
 
   return (
@@ -132,7 +128,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
               Shop items.
             </h2>
             <p className="mt-3 text-sm font-bold leading-6 text-[var(--muted)]">
-              Clothes, shoes, handbags, accessories, retail prices, wholesale prices, and stock.
+              Products, selling prices, and current stock in one clear place.
             </p>
           </div>
 
@@ -221,21 +217,18 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
             <table className="w-full table-fixed border-collapse text-left text-sm">
               <thead className="border-b border-[var(--border)] bg-[var(--surface)] text-[11px] font-black uppercase tracking-[0.16em] text-[var(--muted)]">
                 <tr>
-                  <th className="w-[26%] px-4 py-3">Product</th>
-                  <th className="w-[17%] px-4 py-3">Size / color</th>
-                  <th className="w-[18%] px-4 py-3">Retail</th>
-                  <th className="w-[18%] px-4 py-3">Wholesale</th>
-                  <th className="w-[11%] px-4 py-3">Stock</th>
-                  <th className="w-[10%] px-4 py-3 text-right">Action</th>
+                  <th className="w-[32%] px-4 py-3">Product</th>
+                  <th className="w-[20%] px-4 py-3">Size / color</th>
+                  <th className="w-[20%] px-4 py-3">Selling price</th>
+                  <th className="w-[13%] px-4 py-3">Stock</th>
+                  <th className="w-[15%] px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-[var(--border)]">
                 {desktopItems.map((item) => {
                   const stockLabel = getStockLabel(item.quantity, item.minQuantity);
-                  const hasRetail = Number(item.sellingPrice) > 0;
-                  const hasWholesale = Number(item.wholesalePrice) > 0;
-                  const hasBuyingPrice = Number(item.buyingPrice) > 0;
+                  const hasSellingPrice = Number(item.sellingPrice) > 0;
 
                   return (
                     <tr key={item.id} className="transition hover:bg-[var(--surface)]">
@@ -255,33 +248,14 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
                       </td>
 
                       <td className="px-4 py-5 align-top">
-                        {hasRetail ? (
+                        {hasSellingPrice ? (
                           <p className="break-words font-black text-[var(--text)]">
                             {money(item.sellingPrice)}
                           </p>
                         ) : (
-                          <p className="text-xs font-bold text-[var(--muted)]">Wholesale only</p>
-                        )}
-
-                        {hasBuyingPrice ? (
-                          <p className="mt-1 break-words text-xs font-bold leading-5 text-[var(--muted)]">
-                            Bought: {money(item.buyingPrice)}
+                          <p className="text-xs font-bold text-[var(--danger)]">
+                            Price needed
                           </p>
-                        ) : null}
-                      </td>
-
-                      <td className="px-4 py-5 align-top">
-                        {hasWholesale ? (
-                          <>
-                            <p className="break-words font-black text-[var(--text)]">
-                              {money(item.wholesalePrice)}
-                            </p>
-                            <p className="mt-1 break-words text-xs font-bold leading-5 text-[var(--muted)]">
-                              From {item.wholesaleMinQuantity} pieces
-                            </p>
-                          </>
-                        ) : (
-                          <p className="text-xs font-bold text-[var(--muted)]">Retail only</p>
                         )}
                       </td>
 
@@ -319,8 +293,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
           <div className="space-y-3 lg:hidden">
             {mobileItems.map((item) => {
               const stockLabel = getStockLabel(item.quantity, item.minQuantity);
-              const hasRetail = Number(item.sellingPrice) > 0;
-              const hasWholesale = Number(item.wholesalePrice) > 0;
+              const hasSellingPrice = Number(item.sellingPrice) > 0;
 
               return (
                 <article key={item.id} className="business-card rounded-3xl p-4">
@@ -343,30 +316,14 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
                   </div>
 
                   <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
-                    {hasRetail ? (
-                      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                        <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
-                          Retail
-                        </p>
-                        <p className="mt-1 break-words font-black text-[var(--text)]">
-                          {money(item.sellingPrice)}
-                        </p>
-                      </div>
-                    ) : null}
-
-                    {hasWholesale ? (
-                      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                        <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
-                          Wholesale
-                        </p>
-                        <p className="mt-1 break-words font-black text-[var(--text)]">
-                          {money(item.wholesalePrice)}
-                        </p>
-                        <p className="mt-1 break-words text-[11px] font-bold leading-4 text-[var(--muted)]">
-                          From {item.wholesaleMinQuantity} pieces
-                        </p>
-                      </div>
-                    ) : null}
+                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+                      <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
+                        Selling price
+                      </p>
+                      <p className="mt-1 break-words font-black text-[var(--text)]">
+                        {hasSellingPrice ? money(item.sellingPrice) : 'Price needed'}
+                      </p>
+                    </div>
 
                     <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
                       <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">

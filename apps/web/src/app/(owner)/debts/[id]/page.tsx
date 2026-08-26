@@ -39,9 +39,6 @@ function paymentName(value: string) {
   return names[value] || value;
 }
 
-function priceTypeName(value: string) {
-  return value === 'WHOLESALE' ? 'Wholesale' : 'Retail';
-}
 
 function movementName(value: string) {
   const names: Record<string, string> = {
@@ -215,7 +212,7 @@ export default async function DebtDetailPage({
                         {item.itemName} x{item.quantity}
                       </p>
                       <p className="mt-1 text-xs font-bold text-[#6B7280] dark:text-[#A3A3A3]">
-                        {priceTypeName(item.priceType)} / Unit price {money(item.unitPrice)}
+                        Unit price {money(item.unitPrice)}
                       </p>
                     </div>
                     <p className="shrink-0 text-sm font-black text-[#222222] dark:text-[#F5F5F5]">

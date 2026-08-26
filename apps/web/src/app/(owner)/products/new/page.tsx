@@ -15,7 +15,7 @@ export default function NewProductPage() {
               Add product.
             </h2>
             <p className="mt-3 text-sm font-bold leading-6 text-[var(--muted)]">
-              Add one item the shop sells in retail or wholesale.
+              Add one product the shop sells.
             </p>
           </div>
 

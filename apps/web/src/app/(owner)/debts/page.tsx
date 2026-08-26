@@ -39,9 +39,6 @@ function dateTime(value: Date) {
   }).format(value);
 }
 
-function priceTypeName(value: string) {
-  return value === 'WHOLESALE' ? 'Wholesale' : 'Retail';
-}
 
 export default async function DebtsPage({ searchParams }: DebtsPageProps) {
   await requireUser();
@@ -170,7 +167,7 @@ export default async function DebtsPage({ searchParams }: DebtsPageProps) {
               {visibleSales.map((sale) => {
                 const items = itemList.filter((item) => item.saleId === sale.id);
                 const names = items
-                  .map((item) => `${item.itemName} x${item.quantity} / ${priceTypeName(item.priceType)}`)
+                  .map((item) => `${item.itemName} x${item.quantity}`)
                   .join(', ');
 
                 return (
@@ -218,7 +215,7 @@ export default async function DebtsPage({ searchParams }: DebtsPageProps) {
             {visibleSales.map((sale) => {
               const items = itemList.filter((item) => item.saleId === sale.id);
               const names = items
-                .map((item) => `${item.itemName} x${item.quantity} / ${priceTypeName(item.priceType)}`)
+                .map((item) => `${item.itemName} x${item.quantity}`)
                 .join(', ');
 
               return (

@@ -32,9 +32,6 @@ function paymentName(value: string) {
   return names[value] || value;
 }
 
-function priceTypeName(value: string) {
-  return value === 'WHOLESALE' ? 'Wholesale' : 'Retail';
-}
 
 function dateTime(value: Date) {
   return new Intl.DateTimeFormat('en-US', {
@@ -190,7 +187,7 @@ export default async function CustomerDetailPage({
                 {visibleSales.map((sale) => {
                   const items = itemList.filter((item) => item.saleId === sale.id);
                   const names = items
-                    .map((item) => `${item.itemName} x${item.quantity} / ${priceTypeName(item.priceType)}`)
+                    .map((item) => `${item.itemName} x${item.quantity}`)
                     .join(', ');
 
                   return (

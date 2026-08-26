@@ -17,8 +17,6 @@ export default async function NewSalePage() {
       color: products.color,
       buyingPrice: products.buyingPrice,
       sellingPrice: products.sellingPrice,
-      wholesalePrice: products.wholesalePrice,
-      wholesaleMinQuantity: products.wholesaleMinQuantity,
       quantity: products.quantity,
       unit: products.unit,
     })
@@ -52,7 +50,7 @@ export default async function NewSalePage() {
               New sale
             </h2>
             <p className="mt-2 max-w-2xl text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">
-              Sell retail or wholesale, record money received, return change, and keep drawer cash clear.
+              Record the items sold, money received, change returned, and drawer cash clearly.
             </p>
           </div>
 

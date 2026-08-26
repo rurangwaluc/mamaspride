@@ -4,8 +4,6 @@ import { useActionState, useMemo, useState } from 'react';
 import { Plus, Search, Trash2 } from 'lucide-react';
 import { createSaleAction } from '@/lib/sales/actions';
 
-type PriceType = 'RETAIL' | 'WHOLESALE';
-
 type SellableItem = {
   id: string;
   name: string;
@@ -16,8 +14,6 @@ type SellableItem = {
   color: string | null;
   buyingPrice: string;
   sellingPrice: string;
-  wholesalePrice: string;
-  wholesaleMinQuantity: number;
   quantity: number;
   unit: string;
 };
@@ -31,7 +27,6 @@ type CustomerOption = {
 type SaleRow = {
   productId: string;
   quantity: number;
-  priceType: PriceType;
   unitPrice: string;
   searchText: string;
 };
@@ -53,29 +48,13 @@ function itemDetails(item: SellableItem) {
   return [item.customerType, item.size, item.color].filter(Boolean).join(' / ');
 }
 
-function retailPrice(item: SellableItem) {
+function sellingPrice(item: SellableItem) {
   return Number(item.sellingPrice || 0);
 }
 
-function wholesalePrice(item: SellableItem) {
-  return Number(item.wholesalePrice || 0);
-}
-
-function itemDefaultPriceType(item: SellableItem): PriceType {
-  if (retailPrice(item) > 0) {
-    return 'RETAIL';
-  }
-
-  return 'WHOLESALE';
-}
-
-function itemStartingPrice(item: SellableItem, priceType = itemDefaultPriceType(item)) {
+function itemStartingPrice(item: SellableItem) {
   if (item.itemType === 'SERVICE') {
-    return retailPrice(item) > 0 ? item.sellingPrice : '';
-  }
-
-  if (priceType === 'WHOLESALE') {
-    return item.wholesalePrice;
+    return sellingPrice(item) > 0 ? item.sellingPrice : '';
   }
 
   return item.sellingPrice;
@@ -83,17 +62,14 @@ function itemStartingPrice(item: SellableItem, priceType = itemDefaultPriceType(
 
 function itemLabel(item: SellableItem) {
   const details = itemDetails(item);
-  const retail = retailPrice(item);
-  const wholesale = wholesalePrice(item);
+  const price = sellingPrice(item);
 
-  const priceParts = [
-    retail > 0 ? `Retail ${money(retail)}` : '',
-    wholesale > 0
-      ? `Wholesale ${money(wholesale)}${item.wholesaleMinQuantity > 0 ? ` from ${item.wholesaleMinQuantity}` : ''}`
-      : '',
-  ].filter(Boolean);
-
-  return [item.name, details, `${item.quantity} ${item.unit}`, ...priceParts]
+  return [
+    item.name,
+    details,
+    `${item.quantity} ${item.unit}`,
+    price > 0 ? money(price) : '',
+  ]
     .filter(Boolean)
     .join(' / ');
 }
@@ -115,27 +91,7 @@ function linePrice(row: SaleRow, item: SellableItem | undefined) {
     return Number(row.unitPrice || 0);
   }
 
-  if (row.priceType === 'WHOLESALE') {
-    return wholesalePrice(item);
-  }
-
-  return retailPrice(item);
-}
-
-function canUseRetail(item: SellableItem | undefined) {
-  return Boolean(item && retailPrice(item) > 0);
-}
-
-function canUseWholesale(item: SellableItem | undefined, quantity: number) {
-  if (!item || wholesalePrice(item) <= 0) {
-    return false;
-  }
-
-  if (item.wholesaleMinQuantity <= 0) {
-    return true;
-  }
-
-  return quantity >= item.wholesaleMinQuantity;
+  return sellingPrice(item);
 }
 
 function overAmount(total: number, amountReceived: number) {
@@ -154,7 +110,6 @@ export function SaleForm({ items, customers, hasOpenDrawer }: SaleFormProps) {
     {
       productId: '',
       quantity: 1,
-      priceType: 'RETAIL',
       unitPrice: '',
       searchText: '',
     },
@@ -169,7 +124,6 @@ export function SaleForm({ items, customers, hasOpenDrawer }: SaleFormProps) {
   const selectedRows = rows.map((row) => ({
     productId: row.productId,
     quantity: row.quantity,
-    priceType: row.priceType,
     unitPrice: row.unitPrice,
   }));
 
@@ -209,7 +163,6 @@ export function SaleForm({ items, customers, hasOpenDrawer }: SaleFormProps) {
       {
         productId: '',
         quantity: 1,
-        priceType: 'RETAIL',
         unitPrice: '',
         searchText: '',
       },
@@ -385,7 +338,7 @@ export function SaleForm({ items, customers, hasOpenDrawer }: SaleFormProps) {
               Items sold
             </h3>
             <p className="mt-1 text-sm font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
-              Choose retail or wholesale for each item.
+              Choose the items and quantities for this sale.
             </p>
           </div>
 
@@ -406,13 +359,11 @@ export function SaleForm({ items, customers, hasOpenDrawer }: SaleFormProps) {
             const isService = selected?.itemType === 'SERVICE';
             const matches = filteredItems(row.searchText);
             const price = linePrice(row, selected);
-            const retailAllowed = canUseRetail(selected);
-            const wholesaleAllowed = canUseWholesale(selected, row.quantity);
 
             return (
               <div
                 key={`${row.productId}-${index}`}
-                className="grid gap-3 rounded-3xl border border-neutral-200 bg-white p-3 dark:border-[#343434] dark:bg-[#222222] lg:grid-cols-[1fr_110px_150px_140px_120px_44px]"
+                className="grid gap-3 rounded-3xl border border-neutral-200 bg-white p-3 dark:border-[#343434] dark:bg-[#222222] lg:grid-cols-[1fr_110px_140px_120px_44px]"
               >
                 <div className="relative">
                   <label className="mb-1 block text-xs font-black uppercase tracking-[0.12em] text-[#6B7280] dark:text-[#A3A3A3]">
@@ -446,13 +397,10 @@ export function SaleForm({ items, customers, hasOpenDrawer }: SaleFormProps) {
                             key={item.id}
                             type="button"
                             onClick={() => {
-                              const priceType = itemDefaultPriceType(item);
-
                               updateRow(index, {
                                 ...row,
                                 productId: item.id,
-                                priceType,
-                                unitPrice: itemStartingPrice(item, priceType),
+                                unitPrice: itemStartingPrice(item),
                                 searchText: itemLabel(item),
                               });
                               setOpenRowIndex(null);
@@ -470,12 +418,7 @@ export function SaleForm({ items, customers, hasOpenDrawer }: SaleFormProps) {
                               </span>
                             </span>
                             <span className="shrink-0 text-right text-xs font-black text-[#222222] dark:text-[#F5F5F5]">
-                              {retailPrice(item) > 0 ? money(retailPrice(item)) : ''}
-                              {wholesalePrice(item) > 0 ? (
-                                <span className="block text-[var(--primary)]">
-                                  W {money(wholesalePrice(item))}
-                                </span>
-                              ) : null}
+                              {sellingPrice(item) > 0 ? money(sellingPrice(item)) : ''}
                             </span>
                           </button>
                         ))
@@ -497,17 +440,17 @@ export function SaleForm({ items, customers, hasOpenDrawer }: SaleFormProps) {
                     min="1"
                     value={row.quantity}
                     onChange={(event) => {
-                      const quantity = Math.max(1, Number(event.target.value || 1));
-                      const nextPriceType =
-                        selected && row.priceType === 'WHOLESALE' && !canUseWholesale(selected, quantity)
-                          ? itemDefaultPriceType(selected)
-                          : row.priceType;
+                      const quantity = Math.max(
+                        1,
+                        Number(event.target.value || 1),
+                      );
 
                       updateRow(index, {
                         ...row,
                         quantity,
-                        priceType: nextPriceType,
-                        unitPrice: selected ? itemStartingPrice(selected, nextPriceType) : row.unitPrice,
+                        unitPrice: selected
+                          ? itemStartingPrice(selected)
+                          : row.unitPrice,
                       });
                     }}
                     className="h-12 w-full rounded-2xl border border-neutral-200 bg-white px-3 text-sm font-black text-[#222222] outline-none focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
@@ -515,38 +458,6 @@ export function SaleForm({ items, customers, hasOpenDrawer }: SaleFormProps) {
                   {isProduct && selected ? (
                     <p className="mt-1 text-xs font-bold text-[#6B7280] dark:text-[#A3A3A3]">
                       {selected.quantity} {selected.unit} left
-                    </p>
-                  ) : null}
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-black uppercase tracking-[0.12em] text-[#6B7280] dark:text-[#A3A3A3]">
-                    Price type
-                  </label>
-                  <select
-                    value={row.priceType}
-                    disabled={isService}
-                    onChange={(event) => {
-                      const priceType = event.target.value as PriceType;
-
-                      updateRow(index, {
-                        ...row,
-                        priceType,
-                        unitPrice: selected ? itemStartingPrice(selected, priceType) : row.unitPrice,
-                      });
-                    }}
-                    className="h-12 w-full rounded-2xl border border-neutral-200 bg-white px-3 text-sm font-black text-[#222222] outline-none focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] disabled:opacity-60 dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
-                  >
-                    <option value="RETAIL" disabled={Boolean(selected) && !retailAllowed}>
-                      Retail
-                    </option>
-                    <option value="WHOLESALE" disabled={Boolean(selected) && !wholesaleAllowed}>
-                      Wholesale
-                    </option>
-                  </select>
-                  {selected && wholesalePrice(selected) > 0 && selected.wholesaleMinQuantity > 0 ? (
-                    <p className="mt-1 text-xs font-bold text-[#6B7280] dark:text-[#A3A3A3]">
-                      Wholesale from {selected.wholesaleMinQuantity}
                     </p>
                   ) : null}
                 </div>

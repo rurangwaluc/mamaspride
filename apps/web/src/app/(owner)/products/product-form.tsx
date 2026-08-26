@@ -19,8 +19,6 @@ type ProductFormProps = {
     supplierName: string | null;
     buyingPrice: string;
     sellingPrice: string;
-    wholesalePrice: string;
-    wholesaleMinQuantity: number;
     quantity: number;
     minQuantity: number;
     expiryDate: string | null;
@@ -181,7 +179,7 @@ export function ProductForm({ product, backHref }: ProductFormProps) {
             How much does it sell for?
           </h3>
           <p className="mt-2 text-sm font-bold leading-6 text-[var(--muted)]">
-            Add retail price, wholesale price, or both.
+            Add the price customers pay for this product.
           </p>
         </div>
 
@@ -202,49 +200,19 @@ export function ProductForm({ product, backHref }: ProductFormProps) {
 
           <div className="space-y-2">
             <label htmlFor="sellingPrice" className="text-sm font-black text-[var(--text)]">
-              Retail price
+              Selling price
             </label>
             <input
               id="sellingPrice"
               name="sellingPrice"
               inputMode="decimal"
               defaultValue={Number(product?.sellingPrice || '0') > 0 ? product?.sellingPrice : ''}
-              placeholder="Optional"
-              className={inputClass}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="wholesalePrice" className="text-sm font-black text-[var(--text)]">
-              Wholesale price
-            </label>
-            <input
-              id="wholesalePrice"
-              name="wholesalePrice"
-              inputMode="decimal"
-              defaultValue={product?.wholesalePrice || ''}
-              placeholder="Optional"
-              className={inputClass}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="wholesaleMinQuantity" className="text-sm font-black text-[var(--text)]">
-              Wholesale starts from
-            </label>
-            <input
-              id="wholesaleMinQuantity"
-              name="wholesaleMinQuantity"
-              type="number"
-              min="0"
-              defaultValue={product?.wholesaleMinQuantity ?? 0}
+              placeholder="Example: 12000"
               required
               className={inputClass}
             />
-            <p className="text-xs font-bold text-[var(--muted)]">
-              Only needed when wholesale price is added.
-            </p>
           </div>
+
         </div>
       </section>
 

@@ -41,9 +41,6 @@ function buildLoadMoreHref(nextTake: number) {
   return `/sales?take=${nextTake}`;
 }
 
-function priceTypeName(value: string) {
-  return value === 'WHOLESALE' ? 'Wholesale' : 'Retail';
-}
 
 export default async function SalesPage({ searchParams }: SalesPageProps) {
   await requireUser();
@@ -200,7 +197,7 @@ export default async function SalesPage({ searchParams }: SalesPageProps) {
               {visibleSales.map((sale) => {
                 const items = itemList.filter((item) => item.saleId === sale.id);
                 const names = items
-                  .map((item) => `${item.itemName} x${item.quantity} / ${priceTypeName(item.priceType)}`)
+                  .map((item) => `${item.itemName} x${item.quantity}`)
                   .join(', ');
                 const profit = items.reduce((sum, item) => sum + Number(item.profitAmount), 0);
 
@@ -276,7 +273,7 @@ export default async function SalesPage({ searchParams }: SalesPageProps) {
             {visibleSales.map((sale) => {
               const items = itemList.filter((item) => item.saleId === sale.id);
               const names = items
-                .map((item) => `${item.itemName} x${item.quantity} / ${priceTypeName(item.priceType)}`)
+                .map((item) => `${item.itemName} x${item.quantity}`)
                 .join(', ');
               const profit = items.reduce((sum, item) => sum + Number(item.profitAmount), 0);
 

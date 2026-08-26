@@ -129,11 +129,7 @@ function isInsidePeriod(value: Date, start: Date, end: Date) {
 }
 
 function productStockValue(product: typeof products.$inferSelect) {
-  const sellingPrice = Number(product.sellingPrice || 0);
-  const wholesalePrice = Number(product.wholesalePrice || 0);
-  const fallbackPrice = sellingPrice > 0 ? sellingPrice : wholesalePrice;
-
-  return Number(product.quantity || 0) * fallbackPrice;
+  return Number(product.quantity || 0) * Number(product.sellingPrice || 0);
 }
 
 export async function getReport(reportDate: string, rangeValue: string | undefined | null) {
