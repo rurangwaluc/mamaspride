@@ -9,7 +9,7 @@ const systemAreas = [
   },
   {
     title: 'Products',
-    text: 'Manage clothes, shoes, handbags, accessories, retail prices, and wholesale prices.',
+    text: 'Manage children’s clothing, shoes, toys, accessories, baby essentials, prices, and stock.',
   },
   {
     title: 'Stock',
@@ -26,10 +26,10 @@ export default function HomePage() {
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <Link href="/" className={styles.brand} aria-label="Sisters Fashion Shop home">
-          <span className={styles.logo}>SF</span>
+        <Link href="/" className={styles.brand} aria-label="Mama's Pride Shop home">
+          <span className={styles.logo}>MP</span>
           <span>
-            <span className={styles.brandTop}>Sisters Fashion</span>
+            <span className={styles.brandTop}>Mama&apos;s Pride</span>
             <span className={styles.brandName}>Shop</span>
           </span>
         </Link>
@@ -44,10 +44,10 @@ export default function HomePage() {
 
       <section className={styles.hero}>
         <p className={styles.kicker}>Internal shop system</p>
-        <h1>Run Sisters Fashion Shop with clear sales, stock, and money records.</h1>
+        <h1>Run Mama&apos;s Pride Shop with clear sales, stock, and money records.</h1>
         <p className={styles.heroText}>
           This system is made for the owner and employees to manage products,
-          retail and wholesale prices, sales, customers, stock, expenses, and reports.
+          sales, customers, products, stock, expenses, money, and reports.
         </p>
 
         <div className={styles.heroActions}>
@@ -59,7 +59,7 @@ export default function HomePage() {
         <div className={styles.heroStrip} aria-label="System highlights">
           <span>Owner access</span>
           <span>Employee access</span>
-          <span>Retail and wholesale</span>
+          <span>Retail shop</span>
           <span>Daily records</span>
         </div>
       </section>
@@ -97,7 +97,7 @@ export default function HomePage() {
 
         <div className={styles.contactPanel}>
           <span>Private system</span>
-          <strong>For Sisters Fashion Shop staff only</strong>
+          <strong>For Mama&apos;s Pride Shop staff only</strong>
           <p>
             Customers should not use this page. Only the shop owner and approved
             employees should sign in.
@@ -109,7 +109,7 @@ export default function HomePage() {
       </section>
 
       <footer className={styles.footer}>
-        <p>© {year} Sisters Fashion Shop. All rights reserved.</p>
+        <p>© {year} Mama&apos;s Pride Shop. All rights reserved.</p>
         <p>
           Developed by{' '}
           <a href="https://webimpactlab.com" target="_blank" rel="noreferrer">

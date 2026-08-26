@@ -3,9 +3,9 @@
 import { desc, eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { db } from '@dispensary/db/client';
-import { cashDrawerMovements, cashDrawers, expenses } from '@dispensary/db/schema';
-import { expenseFormSchema } from '@dispensary/validators/expense';
+import { db } from '@mamas-pride/db/client';
+import { cashDrawerMovements, cashDrawers, expenses } from '@mamas-pride/db/schema';
+import { expenseFormSchema } from '@mamas-pride/validators/expense';
 import { requireOwner } from '@/lib/auth/session';
 import { getPaymentMethodBalance, paymentName } from '@/lib/money/balance';
 import { getExpectedDrawerCash } from '@/lib/cash-drawer/calculations';

@@ -4,9 +4,9 @@ import bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { db } from '@dispensary/db/client';
-import { sessions, users } from '@dispensary/db/schema';
-import { loginSchema } from '@dispensary/validators/auth';
+import { db } from '@mamas-pride/db/client';
+import { sessions, users } from '@mamas-pride/db/schema';
+import { loginSchema } from '@mamas-pride/validators/auth';
 import {
   clearSessionCookie,
   createSessionToken,

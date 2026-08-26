@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { asc, eq } from 'drizzle-orm';
 import { ArrowLeft } from 'lucide-react';
-import { db } from '@dispensary/db/client';
-import { cashDrawers, customers, products } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { cashDrawers, customers, products } from '@mamas-pride/db/schema';
 import { SaleForm } from '../sale-form';
 
 export default async function NewSalePage() {

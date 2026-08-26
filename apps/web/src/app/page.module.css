@@ -45,7 +45,7 @@
   border-radius: 16px;
   background: var(--primary);
   color: white;
-  box-shadow: 0 18px 34px rgba(240, 90, 157, 0.26);
+  box-shadow: 0 18px 34px rgba(232, 117, 23, 0.22);
   font-size: 14px;
   font-weight: 900;
 }
@@ -136,7 +136,7 @@
   border: 1px solid var(--primary);
   background: var(--primary);
   color: white;
-  box-shadow: 0 18px 34px rgba(240, 90, 157, 0.22);
+  box-shadow: 0 18px 34px rgba(232, 117, 23, 0.18);
 }
 
 .ownerAccess:hover,

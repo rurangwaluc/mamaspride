@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { desc, eq, ilike, or } from 'drizzle-orm';
 import { Search } from 'lucide-react';
 import { requireOwner } from '@/lib/auth/session';
-import { db } from '@dispensary/db/client';
-import { cashDrawers, expenses } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { cashDrawers, expenses } from '@mamas-pride/db/schema';
 import { createExpenseAction } from '@/lib/expenses/actions';
 
 type ExpensesPageProps = {

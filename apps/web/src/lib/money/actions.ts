@@ -2,9 +2,9 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { db } from '@dispensary/db/client';
-import { moneyAdditions, moneyTransfers } from '@dispensary/db/schema';
-import { addMoneySchema, moneyTransferSchema } from '@dispensary/validators/money';
+import { db } from '@mamas-pride/db/client';
+import { moneyAdditions, moneyTransfers } from '@mamas-pride/db/schema';
+import { addMoneySchema, moneyTransferSchema } from '@mamas-pride/validators/money';
 import { requireOwner } from '@/lib/auth/session';
 import { getPaymentMethodBalance } from './balance';
 

@@ -71,7 +71,7 @@ function getPageName(pathname: string) {
     return { eyebrow: 'Reports', title: 'Reports' };
   }
 
-  return { eyebrow: 'Menu', title: 'Sisters Fashion Shop' };
+  return { eyebrow: 'Menu', title: "Mama's Pride Shop" };
 }
 
 type AppHeaderProps = {
@@ -89,8 +89,8 @@ export function AppHeader({ userName, userRole }: AppHeaderProps) {
     <header className="border border-[var(--border)] bg-[var(--card)] px-4 py-4 shadow-sm sm:px-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)] text-sm font-black text-white shadow-lg shadow-pink-500/20">
-            LE
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)] text-sm font-black text-white shadow-lg">
+            MP
           </div>
           <div className="min-w-0">
             <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[var(--primary)]">

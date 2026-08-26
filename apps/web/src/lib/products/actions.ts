@@ -3,9 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { eq } from 'drizzle-orm';
-import { db } from '@dispensary/db/client';
-import { products } from '@dispensary/db/schema';
-import { productFormSchema } from '@dispensary/validators/product';
+import { db } from '@mamas-pride/db/client';
+import { products } from '@mamas-pride/db/schema';
+import { productFormSchema } from '@mamas-pride/validators/product';
 import { requireUser } from '@/lib/auth/session';
 
 export type ProductState = {

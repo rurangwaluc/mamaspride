@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 import { ArrowLeft } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth/session';
-import { db } from '@dispensary/db/client';
-import { cashDrawerMovements, saleItems, sales } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { cashDrawerMovements, saleItems, sales } from '@mamas-pride/db/schema';
 
 type SaleDetailPageProps = {
   params: Promise<{
@@ -289,7 +289,7 @@ export default async function SaleDetailPage({ params }: SaleDetailPageProps) {
             </div>
 
             {sale.extraReason ? (
-              <div className="mt-4 rounded-2xl border border-[#F05A9D]/20 bg-[#F05A9D]/10 px-4 py-3 text-xs font-bold leading-5 text-[var(--primary)]">
+              <div className="mt-4 rounded-2xl border border-[#E87517]/20 bg-[#E87517]/10 px-4 py-3 text-xs font-bold leading-5 text-[var(--primary)]">
                 Extra reason: {sale.extraReason}
               </div>
             ) : null}

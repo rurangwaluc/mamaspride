@@ -1,11 +1,11 @@
-import { db } from '@dispensary/db/client';
+import { db } from '@mamas-pride/db/client';
 import {
   debtPayments,
   expenses,
   moneyAdditions,
   moneyTransfers,
   sales,
-} from '@dispensary/db/schema';
+} from '@mamas-pride/db/schema';
 
 export type PaymentMethod = 'CASH' | 'MOBILE_MONEY' | 'BANK' | 'CARD';
 

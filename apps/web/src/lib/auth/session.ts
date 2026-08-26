@@ -2,10 +2,10 @@ import { randomBytes, createHash } from 'node:crypto';
 import { and, eq, gt } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { db } from '@dispensary/db/client';
-import { sessions } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { sessions } from '@mamas-pride/db/schema';
 
-export const SESSION_COOKIE_NAME = 'sisters_fashion_session';
+export const SESSION_COOKIE_NAME = 'mamas_pride_session';
 const SESSION_DAYS = 7;
 
 export type AppUserRole = 'OWNER' | 'EMPLOYEE';

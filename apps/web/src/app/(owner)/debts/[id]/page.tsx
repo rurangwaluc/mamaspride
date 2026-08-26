@@ -2,14 +2,14 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { desc, eq } from 'drizzle-orm';
 import { ArrowLeft } from 'lucide-react';
-import { db } from '@dispensary/db/client';
+import { db } from '@mamas-pride/db/client';
 import {
   cashDrawerMovements,
   cashDrawers,
   debtPayments,
   saleItems,
   sales,
-} from '@dispensary/db/schema';
+} from '@mamas-pride/db/schema';
 import { requireUser } from '@/lib/auth/session';
 import { DebtPaymentForm } from './debt-payment-form';
 

@@ -10,8 +10,8 @@
     "check": "eslint . && tsc --noEmit"
   },
   "dependencies": {
-    "@dispensary/db": "workspace:*",
-    "@dispensary/validators": "workspace:*",
+    "@mamas-pride/db": "workspace:*",
+    "@mamas-pride/validators": "workspace:*",
     "@react-pdf/renderer": "^4.5.1",
     "bcryptjs": "latest",
     "drizzle-orm": "latest",

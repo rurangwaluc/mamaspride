@@ -20,7 +20,7 @@ export function LoginForm() {
           type="email"
           autoComplete="email"
           required
-          placeholder="owner@sistersfashion.loc"
+          placeholder="owner@mamaspride.loc"
           className="h-12 w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 text-[15px] font-bold text-[var(--text)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)]"
         />
       </div>

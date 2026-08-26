@@ -2,9 +2,9 @@
 
 import { revalidatePath } from 'next/cache';
 import { eq } from 'drizzle-orm';
-import { db } from '@dispensary/db/client';
-import { businessSettings, users } from '@dispensary/db/schema';
-import { businessSettingsSchema } from '@dispensary/validators/settings';
+import { db } from '@mamas-pride/db/client';
+import { businessSettings, users } from '@mamas-pride/db/schema';
+import { businessSettingsSchema } from '@mamas-pride/validators/settings';
 import { requireOwner } from '@/lib/auth/session';
 
 export type SettingsState = {

@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { ArrowLeft } from 'lucide-react';
-import { db } from '@dispensary/db/client';
-import { products } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { products } from '@mamas-pride/db/schema';
 import { ProductForm } from '../../product-form';
 
 type EditProductPageProps = {

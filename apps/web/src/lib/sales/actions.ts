@@ -3,7 +3,7 @@
 import { desc, eq, inArray, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { db } from '@dispensary/db/client';
+import { db } from '@mamas-pride/db/client';
 import {
   cashDrawerMovements,
   cashDrawers,
@@ -11,8 +11,8 @@ import {
   products,
   saleItems,
   sales,
-} from '@dispensary/db/schema';
-import { saleFormSchema } from '@dispensary/validators/sale';
+} from '@mamas-pride/db/schema';
+import { saleFormSchema } from '@mamas-pride/validators/sale';
 import { requireUser } from '@/lib/auth/session';
 
 export type SaleState = {

@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { requireOwner } from '@/lib/auth/session';
-import { db } from '@dispensary/db/client';
-import { users } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { users } from '@mamas-pride/db/schema';
 import { SettingsForm } from './settings-form';
 import { PasswordForm } from './password-form';
 import { StaffAccessForm } from './staff-access-form';
@@ -25,7 +25,7 @@ export default async function SettingsPage() {
   ]);
 
   const safeSettings = {
-    businessName: settings?.businessName || 'Sisters Fashion Shop',
+    businessName: settings?.businessName || "Mama's Pride Shop",
     ownerName: owner.name || settings?.ownerName || 'Owner',
     phone: owner.phone || settings?.phone || '',
     address: settings?.address || '',

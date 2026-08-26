@@ -1,13 +1,13 @@
 import { desc, eq } from 'drizzle-orm';
 import { requireOwner } from '@/lib/auth/session';
-import { db } from '@dispensary/db/client';
+import { db } from '@mamas-pride/db/client';
 import {
   cashDrawerMovements,
   cashDrawers,
   expenses,
   moneyAdditions,
   moneyTransfers,
-} from '@dispensary/db/schema';
+} from '@mamas-pride/db/schema';
 import {
   addDrawerCashAction,
   closeCashDrawerAction,
@@ -258,7 +258,7 @@ export default async function MoneyPage({ searchParams }: MoneyPageProps) {
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-[#F05A9D]/30 bg-[#F05A9D]/10 px-4 py-3 text-sm font-black text-[var(--primary)]">
+                <div className="rounded-2xl border border-[#E87517]/30 bg-[#E87517]/10 px-4 py-3 text-sm font-black text-[var(--primary)]">
                   Drawer open
                 </div>
               </div>

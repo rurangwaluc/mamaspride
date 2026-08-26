@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { and, asc, eq } from 'drizzle-orm';
 import { ArrowLeft } from 'lucide-react';
-import { db } from '@dispensary/db/client';
-import { products } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { products } from '@mamas-pride/db/schema';
 import { ReceiveStockForm } from './receive-stock-form';
 
 type ReceiveStockPageProps = {

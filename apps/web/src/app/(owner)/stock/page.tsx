@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { and, desc, eq, ilike, or } from 'drizzle-orm';
 import { Edit, PackagePlus, Plus, Search } from 'lucide-react';
-import { db } from '@dispensary/db/client';
-import { products, stockArrivals } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { products, stockArrivals } from '@mamas-pride/db/schema';
 
 type StockPageProps = {
   searchParams?: Promise<{

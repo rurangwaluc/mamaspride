@@ -18,11 +18,11 @@ export default async function LoginPage() {
         <header className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-5">
           <Link href="/" className="flex min-w-0 items-center gap-3 text-[var(--text)] no-underline">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)] text-sm font-black text-white shadow-sm">
-              LE
+              MP
             </div>
             <div className="min-w-0">
               <p className="text-sm font-black uppercase tracking-[0.18em] text-[var(--text)]">
-                Sisters Fashion Shop
+                Mama&apos;s Pride Shop
               </p>
               <p className="text-xs font-bold text-[var(--muted)]">
                 Owner and employee access

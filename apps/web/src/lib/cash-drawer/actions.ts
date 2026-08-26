@@ -3,14 +3,14 @@
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { db } from '@dispensary/db/client';
+import { db } from '@mamas-pride/db/client';
 import {
   cashDrawerMovements,
   cashDrawers,
   expenses,
   moneyAdditions,
   moneyTransfers,
-} from '@dispensary/db/schema';
+} from '@mamas-pride/db/schema';
 import {
   cashDrawerCashInSchema,
   cashDrawerCashOutSchema,
@@ -18,7 +18,7 @@ import {
   cashDrawerExpenseSchema,
   closeCashDrawerSchema,
   openCashDrawerSchema,
-} from '@dispensary/validators/cash-drawer';
+} from '@mamas-pride/validators/cash-drawer';
 import { requireOwner } from '@/lib/auth/session';
 import { getDifferenceType, getExpectedDrawerCash, toMoney } from './calculations';
 

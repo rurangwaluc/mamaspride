@@ -1,5 +1,5 @@
 import { desc, eq, inArray } from 'drizzle-orm';
-import { db } from '@dispensary/db/client';
+import { db } from '@mamas-pride/db/client';
 import {
   cashDrawerMovements,
   cashDrawers,
@@ -8,7 +8,7 @@ import {
   products,
   saleItems,
   sales,
-} from '@dispensary/db/schema';
+} from '@mamas-pride/db/schema';
 
 export type ReportRange = 'day' | 'week' | 'month';
 

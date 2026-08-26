@@ -10,10 +10,10 @@ importers:
 
   apps/web:
     dependencies:
-      '@dispensary/db':
+      '@mamas-pride/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@dispensary/validators':
+      '@mamas-pride/validators':
         specifier: workspace:*
         version: link:../../packages/validators
       '@react-pdf/renderer':

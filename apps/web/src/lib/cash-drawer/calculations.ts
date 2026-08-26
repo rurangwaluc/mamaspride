@@ -1,4 +1,4 @@
-import type { CashDrawer, CashDrawerMovement } from '@dispensary/db/schema';
+import type { CashDrawer, CashDrawerMovement } from '@mamas-pride/db/schema';
 
 const ignoredMovementTypes = new Set(['OPENING_CASH', 'CLOSING_COUNT', 'CASH_DIFFERENCE']);
 

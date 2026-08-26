@@ -111,7 +111,7 @@ export function InstallAppCard() {
             </p>
 
             <h3 className="mt-1 text-2xl font-black tracking-tight text-[#222222] dark:text-[#F5F5F5]">
-              Install Sisters Fashion Shop
+              Install Mama&apos;s Pride Shop
             </h3>
 
             <p className="mt-1 max-w-2xl text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">

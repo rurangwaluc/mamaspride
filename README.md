@@ -1,3 +1,3 @@
-# Sisters Fashion Shop
+# Mama's Pride Shop
 
-Internal business management system for Sisters Fashion Shop.
+Internal retail management system for Mama's Pride Shop.

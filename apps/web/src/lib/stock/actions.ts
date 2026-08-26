@@ -3,9 +3,9 @@
 import { eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { db } from '@dispensary/db/client';
-import { products, stockArrivals } from '@dispensary/db/schema';
-import { stockArrivalSchema } from '@dispensary/validators/stock';
+import { db } from '@mamas-pride/db/client';
+import { products, stockArrivals } from '@mamas-pride/db/schema';
+import { stockArrivalSchema } from '@mamas-pride/validators/stock';
 import { requireUser } from '@/lib/auth/session';
 
 function cleanOptional(value: string | undefined) {

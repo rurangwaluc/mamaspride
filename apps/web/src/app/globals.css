@@ -4,9 +4,9 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --primary: #F05A9D;
-  --primary-strong: #D94286;
-  --primary-soft: #FDE7F2;
+  --primary: #E87517;
+  --primary-strong: #C45F10;
+  --primary-soft: #FFF0E3;
   --secondary: #F2C94C;
   --background: #FAFAFC;
   --surface: #F7F4F8;
@@ -22,9 +22,9 @@
 }
 
 .dark {
-  --primary: #FF6FB2;
-  --primary-strong: #FF8FC3;
-  --primary-soft: rgba(255, 111, 178, 0.14);
+  --primary: #FF9A45;
+  --primary-strong: #FFB06E;
+  --primary-soft: rgba(232, 117, 23, 0.16);
   --secondary: #FFD45A;
   --background: #161616;
   --surface: #1D1D1D;

@@ -2,8 +2,8 @@
 
 import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
-import { db } from '@dispensary/db/client';
-import { customers } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { customers } from '@mamas-pride/db/schema';
 import { requireUser } from '@/lib/auth/session';
 
 export async function archiveCustomerAction(formData: FormData) {

@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { desc, inArray } from 'drizzle-orm';
 import { Plus } from 'lucide-react';
-import { db } from '@dispensary/db/client';
-import { saleItems, sales } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { saleItems, sales } from '@mamas-pride/db/schema';
 import { requireUser } from '@/lib/auth/session';
 
 type SalesPageProps = {
@@ -374,7 +374,7 @@ export default async function SalesPage({ searchParams }: SalesPageProps) {
                   </div>
 
                   {sale.extraReason ? (
-                    <p className="mt-3 rounded-2xl border border-[#F05A9D]/20 bg-[#F05A9D]/10 px-3 py-2 text-xs font-bold text-[var(--primary)]">
+                    <p className="mt-3 rounded-2xl border border-[#E87517]/20 bg-[#E87517]/10 px-3 py-2 text-xs font-bold text-[var(--primary)]">
                       Extra reason: {sale.extraReason}
                     </p>
                   ) : null}

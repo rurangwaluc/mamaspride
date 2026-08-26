@@ -16,14 +16,14 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Sisters Fashion Shop',
+  title: "Mama's Pride Shop",
   description:
-    'Sales, stock, customers, unpaid sales, expenses, and reports for Sisters Fashion Shop.',
+    "Sales, stock, customers, unpaid sales, expenses, money, and reports for Mama's Pride Shop.",
   manifest: '/manifest.webmanifest',
-  applicationName: 'Sisters Fashion Shop',
+  applicationName: "Mama's Pride Shop",
   appleWebApp: {
     capable: true,
-    title: 'Sisters Fashion',
+    title: "Mama's Pride",
     statusBarStyle: 'default',
   },
   icons: {
@@ -53,7 +53,7 @@ export const viewport: Viewport = {
   themeColor: [
     {
       media: '(prefers-color-scheme: light)',
-      color: '#F05A9D',
+      color: '#E87517',
     },
     {
       media: '(prefers-color-scheme: dark)',

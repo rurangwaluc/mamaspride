@@ -2,9 +2,9 @@
 
 import { desc, eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
-import { db } from '@dispensary/db/client';
-import { cashDrawerMovements, cashDrawers, debtPayments, sales } from '@dispensary/db/schema';
-import { debtPaymentSchema } from '@dispensary/validators/debt';
+import { db } from '@mamas-pride/db/client';
+import { cashDrawerMovements, cashDrawers, debtPayments, sales } from '@mamas-pride/db/schema';
+import { debtPaymentSchema } from '@mamas-pride/validators/debt';
 import { requireUser } from '@/lib/auth/session';
 
 export type DebtPaymentState = {

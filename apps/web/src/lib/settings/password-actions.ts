@@ -3,14 +3,14 @@
 import bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
-import { db } from '@dispensary/db/client';
-import { sessions, users } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { sessions, users } from '@mamas-pride/db/schema';
 import {
   changeOwnPasswordSchema,
   resetStaffPasswordSchema,
   updateStaffProfileSchema,
   updateStaffStatusSchema,
-} from '@dispensary/validators/password';
+} from '@mamas-pride/validators/password';
 import { requireOwner } from '@/lib/auth/session';
 
 export type PasswordActionState = {

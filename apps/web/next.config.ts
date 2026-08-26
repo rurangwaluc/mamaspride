@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  transpilePackages: ['@dispensary/db', '@dispensary/validators'],
+  transpilePackages: ['@mamas-pride/db', '@mamas-pride/validators'],
 
   async headers() {
     return [

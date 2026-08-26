@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sisters-fashion-static-v1';
+const CACHE_NAME = 'mamas-pride-static-v1';
 const OFFLINE_URL = '/offline';
 
 const STATIC_ASSETS = [

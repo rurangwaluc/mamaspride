@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { and, desc, eq, ilike, or } from 'drizzle-orm';
 import { Search, Users } from 'lucide-react';
-import { db } from '@dispensary/db/client';
-import { customers, sales } from '@dispensary/db/schema';
+import { db } from '@mamas-pride/db/client';
+import { customers, sales } from '@mamas-pride/db/schema';
 import { requireUser } from '@/lib/auth/session';
 
 type CustomersPageProps = {

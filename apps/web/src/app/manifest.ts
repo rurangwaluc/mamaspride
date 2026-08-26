@@ -2,15 +2,15 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Sisters Fashion Shop',
-    short_name: 'Sisters Fashion',
+    name: "Mama's Pride Shop",
+    short_name: "Mama's Pride",
     description:
       'Internal shop system for sales, stock, customers, expenses, and reports.',
     start_url: '/dashboard',
     scope: '/',
     display: 'standalone',
     background_color: '#FAFAFC',
-    theme_color: '#F05A9D',
+    theme_color: '#E87517',
     categories: ['business', 'productivity'],
     icons: [
       {
