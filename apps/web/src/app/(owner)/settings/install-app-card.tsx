@@ -95,10 +95,10 @@ export function InstallAppCard() {
   }
 
   return (
-    <section className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222] sm:p-5">
+    <section className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-[#343434] dark:bg-[#222222] sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)]">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--primary-soft)] text-[var(--primary)]">
             <Smartphone
               className="h-5 w-5"
               aria-hidden="true"
@@ -107,7 +107,7 @@ export function InstallAppCard() {
 
           <div>
             <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
-              Shop app
+              Boutique app
             </p>
 
             <h3 className="mt-1 text-2xl font-black tracking-tight text-[#222222] dark:text-[#F5F5F5]">
@@ -122,14 +122,14 @@ export function InstallAppCard() {
         </div>
 
         {isInstalled ? (
-          <span className="inline-flex min-h-11 items-center justify-center rounded-2xl border border-[var(--success)] px-4 text-xs font-black text-[var(--success)]">
+          <span className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--success)] px-4 text-xs font-black text-[var(--success)]">
             Installed
           </span>
         ) : installPrompt ? (
           <button
             type="button"
             onClick={installApp}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-xs font-black text-white transition hover:bg-[var(--primary-strong)]"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-5 text-xs font-black text-white transition hover:bg-[var(--primary-strong)]"
           >
             <Download
               className="h-4 w-4"
@@ -138,7 +138,7 @@ export function InstallAppCard() {
             Install app
           </button>
         ) : (
-          <span className="inline-flex min-h-11 items-center justify-center rounded-2xl border border-[var(--border)] px-4 text-center text-xs font-black text-[var(--muted)]">
+          <span className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-center text-xs font-black text-[var(--muted)]">
             Use browser menu to install
           </span>
         )}
@@ -147,13 +147,13 @@ export function InstallAppCard() {
       {updateReady ? (
         <div className="mt-4 flex flex-col gap-3 border-t border-neutral-100 pt-4 dark:border-[#343434] sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm font-bold text-[var(--text)]">
-            A newer version of the shop system is ready.
+            A newer version of Mama’s Pride Boutique is ready.
           </p>
 
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-2xl border border-[var(--border)] px-4 text-xs font-black text-[var(--text)]"
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-4 text-xs font-black text-[var(--text)]"
           >
             <RefreshCw
               className="h-4 w-4"

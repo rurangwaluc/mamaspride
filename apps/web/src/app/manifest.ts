@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Mama's Pride Boutique",
     short_name: "Mama's Pride",
     description:
-      'Internal shop system for sales, stock, customers, expenses, and reports.',
+      "Internal retail system for Mama's Pride Boutique sales, stock, customers, expenses, and money.",
     start_url: '/dashboard',
     scope: '/',
     display: 'standalone',

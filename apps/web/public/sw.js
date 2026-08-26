@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mamas-pride-static-v1';
+const CACHE_NAME = 'mamas-pride-static-v2';
 const OFFLINE_URL = '/offline';
 
 const STATIC_ASSETS = [
@@ -9,6 +9,7 @@ const STATIC_ASSETS = [
   '/icons/icon-maskable-192.png',
   '/icons/icon-maskable-512.png',
   '/apple-touch-icon.png',
+  '/favicon.ico',
 ];
 
 self.addEventListener('install', (event) => {
@@ -57,6 +58,7 @@ self.addEventListener('fetch', (event) => {
   const isSafeStaticAsset =
     url.pathname.startsWith('/icons/') ||
     url.pathname === '/apple-touch-icon.png' ||
+    url.pathname === '/favicon.ico' ||
     url.pathname === '/manifest.webmanifest' ||
     url.pathname.startsWith('/_next/static/');
 
