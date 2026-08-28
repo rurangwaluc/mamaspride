@@ -1,5 +1,6 @@
-import { drizzle } from 'drizzle-orm/postgres-js';
-import postgres from 'postgres';
+import { attachDatabasePool } from '@vercel/functions';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
 import * as schema from './schema.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -10,13 +11,19 @@ if (!databaseUrl) {
   );
 }
 
-const queryClient = postgres(databaseUrl, {
-  prepare: false,
+const queryClient = new Pool({
+  connectionString: databaseUrl,
   max: 5,
-  connect_timeout: 10,
-  idle_timeout: 20,
+  connectionTimeoutMillis: 10_000,
+  idleTimeoutMillis: 10_000,
 });
 
-export const db = drizzle(queryClient, { schema });
+if (process.env.VERCEL === '1') {
+  attachDatabasePool(queryClient);
+}
+
+export const db = drizzle(queryClient, {
+  schema,
+});
 
 export { queryClient };

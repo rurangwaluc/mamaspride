@@ -10,13 +10,16 @@
     "seed:owner": "tsx src/seed-owner.ts"
   },
   "dependencies": {
+    "@vercel/functions": "^3.9.5",
     "bcryptjs": "latest",
     "drizzle-orm": "latest",
+    "pg": "^8.23.0",
     "postgres": "latest"
   },
   "devDependencies": {
     "@types/bcryptjs": "latest",
     "@types/node": "latest",
+    "@types/pg": "^8.23.1",
     "drizzle-kit": "latest",
     "tsx": "latest",
     "typescript": "latest"
