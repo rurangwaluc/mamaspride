@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   BarChart3,
@@ -133,17 +132,10 @@ export function ModuleMenu({
   );
 
   const [isPending, startTransition] = useTransition();
-  const visibleGroups = useMemo(() => getVisibleGroups(userRole), [userRole]);
-  const allRoutes = useMemo(
-    () => visibleGroups.flatMap((group) => group.items.map((item) => item.href)),
-    [visibleGroups],
+  const visibleGroups = useMemo(
+    () => getVisibleGroups(userRole),
+    [userRole],
   );
-
-  useEffect(() => {
-    allRoutes.forEach((route) => {
-      router.prefetch(route);
-    });
-  }, [allRoutes, router]);
 
   useEffect(() => {
     function handleRequestUpdate(
@@ -254,7 +246,6 @@ export function ModuleMenu({
                           key={item.href}
                           type="button"
                           onClick={() => goToPage(item.href)}
-                          onMouseEnter={() => router.prefetch(item.href)}
                           className={
                             isActive
                               ? 'flex items-center gap-2 rounded-lg border border-[var(--primary)] bg-[var(--primary-soft)] px-3 py-3 text-left text-sm font-black text-[var(--primary-strong)]'
@@ -282,13 +273,6 @@ export function ModuleMenu({
               ))}
             </div>
 
-            <div className="sr-only">
-              {allRoutes.map((route) => (
-                <Link key={route} href={route} prefetch>
-                  {route}
-                </Link>
-              ))}
-            </div>
           </div>
         </>
       ) : null}
