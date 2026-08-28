@@ -12,7 +12,9 @@ if (!databaseUrl) {
 
 const queryClient = postgres(databaseUrl, {
   prepare: false,
-  max: 1,
+  max: 5,
+  connect_timeout: 10,
+  idle_timeout: 20,
 });
 
 export const db = drizzle(queryClient, { schema });
