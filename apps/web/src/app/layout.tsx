@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
-import { ThemeProvider } from '@/components/theme-provider';
 import { PwaManager } from '@/components/pwa-manager';
 import { getDeploymentVersion } from '@/lib/deployment-version';
 import './globals.css';
@@ -64,6 +63,27 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+const themeInitScript = `
+(function () {
+  try {
+    var stored = window.localStorage.getItem('theme');
+
+    var theme =
+      stored === 'light' || stored === 'dark'
+        ? stored
+        : window.matchMedia('(prefers-color-scheme: dark)').matches
+          ? 'dark'
+          : 'light';
+
+    var root = document.documentElement;
+
+    root.classList.toggle('dark', theme === 'dark');
+    root.dataset.theme = theme;
+    root.style.colorScheme = theme;
+  } catch (_) {}
+})();
+`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -73,16 +93,22 @@ export default function RootLayout({
 
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: themeInitScript,
+          }}
+        />
+      </head>
+
       <body
         className={`${geistSans.variable} ${geistMono.variable}`}
       >
-        <ThemeProvider>
-          <PwaManager
-            deploymentVersion={deploymentVersion}
-          />
+        <PwaManager
+          deploymentVersion={deploymentVersion}
+        />
 
-          {children}
-        </ThemeProvider>
+        {children}
       </body>
     </html>
   );

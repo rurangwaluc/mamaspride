@@ -12,6 +12,7 @@
     "check": "set -a; . ./.env; set +a; pnpm -r --if-present check",
     "db:generate": "set -a; . ./.env; set +a; pnpm --filter ./packages/db db:generate",
     "db:migrate": "set -a; . ./.env; set +a; pnpm --filter ./packages/db db:migrate",
-    "seed:owner": "set -a; . ./.env; set +a; pnpm --filter ./packages/db seed:owner"
+    "seed:owner": "set -a; . ./.env; set +a; pnpm --filter ./packages/db seed:owner",
+    "build:vercel": "pnpm --filter ./apps/web build"
   }
 }

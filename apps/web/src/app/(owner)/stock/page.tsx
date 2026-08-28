@@ -1,30 +1,161 @@
 import Link from 'next/link';
-import { and, desc, eq, ilike, or } from 'drizzle-orm';
-import { Edit, PackagePlus, Plus, Search } from 'lucide-react';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  ilike,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm';
+import {
+  Plus,
+  Search,
+} from 'lucide-react';
 import { db } from '@mamas-pride/db/client';
-import { products, stockArrivals } from '@mamas-pride/db/schema';
+import {
+  products,
+  stockArrivals,
+  users,
+} from '@mamas-pride/db/schema';
+import { requireUser } from '@/lib/auth/session';
 
 type StockPageProps = {
   searchParams?: Promise<{
     q?: string;
     status?: string;
-    take?: string;
-    mobileTake?: string;
+    page?: string;
+    mobilePage?: string;
+    received?: string;
+    fixed?: string;
+    request?: string;
   }>;
 };
 
-const DESKTOP_PAGE_SIZE = 8;
-const MOBILE_PAGE_SIZE = 4;
+const DESKTOP_PAGE_SIZE = 10;
+const MOBILE_PAGE_SIZE = 5;
 
-function money(value: string | number) {
-  return `RWF ${Number(value).toLocaleString('en-US')}`;
+function positiveInteger(
+  value: string | undefined,
+) {
+  const parsed = Number(value);
+
+  if (
+    !Number.isInteger(parsed) ||
+    parsed < 1
+  ) {
+    return 1;
+  }
+
+  return parsed;
 }
 
-function buildLoadMoreHref(
+function stockState(
+  quantity: number,
+  minQuantity: number,
+) {
+  if (quantity <= 0) {
+    return {
+      text: 'Out of stock',
+      className: 'text-[var(--danger)]',
+    };
+  }
+
+  if (quantity <= minQuantity) {
+    return {
+      text: 'Low stock',
+      className: 'text-[var(--danger)]',
+    };
+  }
+
+  return {
+    text: 'In stock',
+    className: 'text-[var(--success)]',
+  };
+}
+
+function productDetails(item: {
+  customerType: string;
+  ageStage: string | null;
+  size: string | null;
+  color: string | null;
+}) {
+  return [
+    item.customerType,
+    item.ageStage,
+    item.size,
+    item.color,
+  ]
+    .filter(Boolean)
+    .join(' / ');
+}
+
+function money(
+  value: number,
+) {
+  return `RWF ${new Intl.NumberFormat(
+    'en-RW',
+    {
+      maximumFractionDigits: 0,
+    },
+  ).format(value)}`;
+}
+
+function quantityLabel(
+  quantity: number,
+  unit: string,
+) {
+  if (quantity <= 0) {
+    return '0';
+  }
+
+  if (quantity === 1) {
+    return `1 ${unit}`;
+  }
+
+  return `${quantity} ${unit}s`;
+}
+
+function buildPageHref({
+  q,
+  status,
+  page,
+  mobile,
+}: {
+  q: string;
+  status: string;
+  page: number;
+  mobile: boolean;
+}) {
+  const params = new URLSearchParams();
+
+  if (q) {
+    params.set('q', q);
+  }
+
+  if (status) {
+    params.set('status', status);
+  }
+
+  if (page > 1) {
+    params.set(
+      mobile ? 'mobilePage' : 'page',
+      String(page),
+    );
+  }
+
+  const query = params.toString();
+
+  return query
+    ? `/stock?${query}`
+    : '/stock';
+}
+
+function buildFilterHref(
   q: string,
   status: string,
-  nextTake: number,
-  nextMobileTake: number,
 ) {
   const params = new URLSearchParams();
 
@@ -36,483 +167,1020 @@ function buildLoadMoreHref(
     params.set('status', status);
   }
 
-  params.set('take', String(nextTake));
-  params.set('mobileTake', String(nextMobileTake));
+  const query = params.toString();
 
-  return `/stock?${params.toString()}`;
+  return query
+    ? `/stock?${query}`
+    : '/stock';
 }
 
-function filterHref(status: string | null) {
-  if (!status) {
-    return '/stock';
-  }
-
-  return `/stock?status=${status}`;
+function formatReceivedAt(
+  value: Date,
+) {
+  return new Intl.DateTimeFormat(
+    'en-GB',
+    {
+      timeZone: 'Africa/Kigali',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    },
+  ).format(value);
 }
 
-function getStockState(quantity: number, minQuantity: number) {
-  if (quantity <= 0) {
-    return {
-      key: 'OUT',
-      text: 'Out',
-      helper: 'Cannot sell',
-      className:
-        'border-[var(--danger)] bg-red-50 text-[var(--danger)] dark:bg-red-950/20',
-    };
-  }
-
-  if (quantity <= minQuantity) {
-    return {
-      key: 'LOW',
-      text: 'Low',
-      helper: 'Check first',
-      className:
-        'border-[var(--secondary)] bg-yellow-50 text-yellow-700 dark:bg-yellow-950/20 dark:text-[var(--secondary)]',
-    };
-  }
-
-  return {
-    key: 'GOOD',
-    text: 'Good',
-    helper: 'Enough',
-    className:
-      'border-[var(--success)] bg-green-50 text-[var(--success)] dark:bg-green-950/20',
-  };
-}
-
-function productDetails(item: {
-  customerType: string;
-  size: string | null;
-  color: string | null;
-}) {
-  return [item.customerType, item.size, item.color].filter(Boolean).join(' / ');
-}
-
-function productValue(item: { sellingPrice: string; quantity: number }) {
-  return Number(item.sellingPrice || 0) * item.quantity;
-}
-
-export default async function StockPage({ searchParams }: StockPageProps) {
+export default async function StockPage({
+  searchParams,
+}: StockPageProps) {
   const params = await searchParams;
+  const user = await requireUser();
+
   const q = params?.q?.trim() || '';
-  const selectedStatus = ['OUT', 'LOW'].includes(params?.status || '')
-    ? params?.status || ''
-    : '';
-  const take = Math.max(DESKTOP_PAGE_SIZE, Number(params?.take || DESKTOP_PAGE_SIZE));
-  const mobileTake = Math.max(
-    MOBILE_PAGE_SIZE,
-    Number(params?.mobileTake || MOBILE_PAGE_SIZE),
+
+  const selectedStatus =
+    params?.status === 'LOW' ||
+    params?.status === 'OUT'
+      ? params.status
+      : '';
+
+  const requestedDesktopPage =
+    positiveInteger(params?.page);
+
+  const requestedMobilePage =
+    positiveInteger(
+      params?.mobilePage,
+    );
+
+  const baseCondition = and(
+    eq(products.status, 'ACTIVE'),
+    eq(products.itemType, 'PRODUCT'),
   );
 
-  const arrivalList = await db
-    .select()
-    .from(stockArrivals)
-    .orderBy(desc(stockArrivals.arrivedAt))
-    .limit(5);
+  const searchCondition = q
+    ? or(
+        ilike(
+          products.name,
+          `%${q}%`,
+        ),
+        ilike(
+          products.category,
+          `%${q}%`,
+        ),
+        ilike(
+          products.customerType,
+          `%${q}%`,
+        ),
+        ilike(
+          products.ageStage,
+          `%${q}%`,
+        ),
+        ilike(
+          products.size,
+          `%${q}%`,
+        ),
+        ilike(
+          products.color,
+          `%${q}%`,
+        ),
+      )
+    : undefined;
 
-  const productList = await db
-    .select()
-    .from(products)
-    .where(
-      and(
-        eq(products.status, 'ACTIVE'),
-        eq(products.itemType, 'PRODUCT'),
-        q
-          ? or(
-              ilike(products.name, `%${q}%`),
-              ilike(products.category, `%${q}%`),
-              ilike(products.customerType, `%${q}%`),
-              ilike(products.size, `%${q}%`),
-              ilike(products.color, `%${q}%`),
-              ilike(products.supplierName, `%${q}%`),
-            )
-          : undefined,
+  const stockFilterCondition =
+    selectedStatus === 'OUT'
+      ? lte(products.quantity, 0)
+      : selectedStatus === 'LOW'
+        ? and(
+            gt(products.quantity, 0),
+            lte(
+              products.quantity,
+              products.minQuantity,
+            ),
+          )
+        : undefined;
+
+  const filteredCondition = and(
+    baseCondition,
+    searchCondition,
+    stockFilterCondition,
+  );
+
+  const [
+    totalResult,
+    lowResult,
+    outResult,
+    filteredResult,
+  ] = await Promise.all([
+    db
+      .select({
+        value: count(),
+      })
+      .from(products)
+      .where(baseCondition),
+
+    db
+      .select({
+        value: count(),
+      })
+      .from(products)
+      .where(
+        and(
+          baseCondition,
+          gt(products.quantity, 0),
+          lte(
+            products.quantity,
+            products.minQuantity,
+          ),
+        ),
       ),
-    )
-    .orderBy(desc(products.createdAt));
 
-  const rows = productList.map((product) => ({
-    product,
-    stockState: getStockState(product.quantity, product.minQuantity),
-  }));
+    db
+      .select({
+        value: count(),
+      })
+      .from(products)
+      .where(
+        and(
+          baseCondition,
+          lte(products.quantity, 0),
+        ),
+      ),
 
-  const filteredRows = rows.filter((row) => {
-    if (!selectedStatus) {
-      return true;
-    }
+    db
+      .select({
+        value: count(),
+      })
+      .from(products)
+      .where(filteredCondition),
+  ]);
 
-    return row.stockState.key === selectedStatus;
-  });
+  const totalProducts = Number(
+    totalResult[0]?.value || 0,
+  );
 
-  const desktopRows = filteredRows.slice(0, take);
-  const mobileRows = filteredRows.slice(0, mobileTake);
-  const desktopHasMore = filteredRows.length > desktopRows.length;
-  const mobileHasMore = filteredRows.length > mobileRows.length;
+  const lowStockCount = Number(
+    lowResult[0]?.value || 0,
+  );
 
-  const outOfStock = rows.filter((row) => row.stockState.key === 'OUT').length;
-  const lowStock = rows.filter((row) => row.stockState.key === 'LOW').length;
-  const stockValue = rows.reduce((sum, row) => sum + productValue(row.product), 0);
+  const outOfStockCount = Number(
+    outResult[0]?.value || 0,
+  );
 
-  const summary = [
-    { label: 'All stock', value: rows.length, helper: 'Products in the shop' },
-    { label: 'Low stock', value: lowStock, helper: 'Check these first' },
-    { label: 'Out of stock', value: outOfStock, helper: 'Cannot sell now' },
-    { label: 'Stock value', value: money(stockValue), helper: 'Available value' },
-  ];
+  const filteredCount = Number(
+    filteredResult[0]?.value || 0,
+  );
+
+  let inventoryCost = 0;
+  let retailValue = 0;
+  let potentialGrossProfit = 0;
+  let grossMarginPercent = 0;
+
+  if (user.role === 'OWNER') {
+    const [valuation] = await db
+      .select({
+        inventoryCost: sql<string>`
+          COALESCE(
+            SUM(
+              ${products.quantity}
+              * ${products.buyingPrice}::numeric
+            ),
+            0
+          )
+        `,
+        retailValue: sql<string>`
+          COALESCE(
+            SUM(
+              ${products.quantity}
+              * ${products.sellingPrice}::numeric
+            ),
+            0
+          )
+        `,
+      })
+      .from(products)
+      .where(
+        and(
+          baseCondition,
+          gt(products.quantity, 0),
+        ),
+      );
+
+    inventoryCost = Number(
+      valuation?.inventoryCost || 0,
+    );
+
+    retailValue = Number(
+      valuation?.retailValue || 0,
+    );
+
+    potentialGrossProfit =
+      retailValue - inventoryCost;
+
+    grossMarginPercent =
+      retailValue > 0
+        ? (
+            potentialGrossProfit /
+            retailValue
+          ) * 100
+        : 0;
+  }
+
+  const desktopPageCount = Math.max(
+    1,
+    Math.ceil(
+      filteredCount /
+        DESKTOP_PAGE_SIZE,
+    ),
+  );
+
+  const mobilePageCount = Math.max(
+    1,
+    Math.ceil(
+      filteredCount /
+        MOBILE_PAGE_SIZE,
+    ),
+  );
+
+  const desktopPage = Math.min(
+    requestedDesktopPage,
+    desktopPageCount,
+  );
+
+  const mobilePage = Math.min(
+    requestedMobilePage,
+    mobilePageCount,
+  );
+
+  const desktopOffset =
+    (desktopPage - 1) *
+    DESKTOP_PAGE_SIZE;
+
+  const mobileOffset =
+    (mobilePage - 1) *
+    MOBILE_PAGE_SIZE;
+
+  const productSelection = {
+    id: products.id,
+    name: products.name,
+    category: products.category,
+    customerType:
+      products.customerType,
+    ageStage: products.ageStage,
+    size: products.size,
+    color: products.color,
+    unit: products.unit,
+    quantity: products.quantity,
+    minQuantity:
+      products.minQuantity,
+  };
+
+  const [
+    desktopItems,
+    mobileItems,
+    recentArrivals,
+  ] = await Promise.all([
+    db
+      .select(productSelection)
+      .from(products)
+      .where(filteredCondition)
+      .orderBy(
+        desc(products.createdAt),
+      )
+      .limit(DESKTOP_PAGE_SIZE)
+      .offset(desktopOffset),
+
+    db
+      .select(productSelection)
+      .from(products)
+      .where(filteredCondition)
+      .orderBy(
+        desc(products.createdAt),
+      )
+      .limit(MOBILE_PAGE_SIZE)
+      .offset(mobileOffset),
+
+    db
+      .select({
+        id: stockArrivals.id,
+        productName:
+          stockArrivals.productName,
+        quantityReceived:
+          stockArrivals.quantityReceived,
+        supplierName:
+          stockArrivals.supplierName,
+        reference:
+          stockArrivals.reference,
+        arrivedAt:
+          stockArrivals.arrivedAt,
+        receivedBy: users.name,
+        unit: products.unit,
+      })
+      .from(stockArrivals)
+      .innerJoin(
+        users,
+        eq(
+          stockArrivals.receivedByUserId,
+          users.id,
+        ),
+      )
+      .innerJoin(
+        products,
+        eq(
+          stockArrivals.productId,
+          products.id,
+        ),
+      )
+      .orderBy(
+        desc(stockArrivals.arrivedAt),
+      )
+      .limit(5),
+  ]);
+
+  const desktopStart =
+    filteredCount === 0
+      ? 0
+      : desktopOffset + 1;
+
+  const desktopEnd =
+    desktopOffset +
+    desktopItems.length;
+
+  const mobileStart =
+    filteredCount === 0
+      ? 0
+      : mobileOffset + 1;
+
+  const mobileEnd =
+    mobileOffset +
+    mobileItems.length;
 
   const filters = [
-    { label: 'All', value: '', active: !selectedStatus },
-    { label: 'Low stock', value: 'LOW', active: selectedStatus === 'LOW' },
-    { label: 'Out of stock', value: 'OUT', active: selectedStatus === 'OUT' },
+    {
+      label: 'All',
+      value: '',
+    },
+    {
+      label: 'Low stock',
+      value: 'LOW',
+    },
+    {
+      label: 'Out of stock',
+      value: 'OUT',
+    },
   ];
 
   return (
-    <section className="space-y-5 sm:space-y-6">
-      <section className="business-card rounded-3xl p-5 sm:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-2xl">
-            <p className="text-xs font-black uppercase tracking-[0.22em] text-[var(--primary)]">
-              Stock
+    <section className="space-y-4">
+      {params?.received === '1' ? (
+        <div className="rounded-lg border border-[var(--success)] px-4 py-3 text-sm font-bold text-[var(--success)]">
+          Stock received successfully.
+        </div>
+      ) : null}
+
+      {params?.fixed === '1' ? (
+        <div className="rounded-lg border border-[var(--success)] px-4 py-3 text-sm font-bold text-[var(--success)]">
+          Stock mistake fixed.
+        </div>
+      ) : null}
+
+      {params?.request === '1' ? (
+        <div className="rounded-lg border border-[var(--success)] px-4 py-3 text-sm font-bold text-[var(--success)]">
+          Request sent to the owner.
+        </div>
+      ) : null}
+
+      <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
+        <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[var(--primary)]">
+              Inventory
             </p>
-            <h2 className="shop-display mt-2 text-4xl font-bold leading-none text-[var(--text)] sm:text-5xl">
-              Shop stock.
+
+            <h2 className="mt-1 text-xl font-black tracking-tight text-[var(--text)]">
+              Stock list
             </h2>
-            <p className="mt-3 text-sm font-bold leading-6 text-[var(--muted)]">
-              Check what is available, what is low, what is out, and what was recently added.
+
+            <p className="mt-1 text-sm font-bold text-[var(--muted)]">
+              Current quantities available
+              for sale.
             </p>
-          </div>
-
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Link
-              href="/stock/receive"
-              className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl border border-[var(--primary)] bg-[var(--primary)] px-5 text-sm font-black text-white shadow-sm transition hover:border-[var(--primary-strong)] hover:bg-[var(--primary-strong)]"
-            >
-              <Plus className="h-4 w-4" />
-              Add stock
-            </Link>
-            <Link
-              href="/products/new"
-              className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 text-sm font-black text-[var(--text)] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]"
-            >
-              <PackagePlus className="h-4 w-4" />
-              Add product
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {summary.map((item) => (
-          <article key={item.label} className="business-card rounded-3xl p-4 sm:p-5">
-            <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--muted)]">
-              {item.label}
-            </p>
-            <p className="mt-4 break-words text-2xl font-black tracking-tight text-[var(--text)] sm:text-3xl">
-              {item.value}
-            </p>
-            <p className="mt-2 text-xs font-bold leading-5 text-[var(--muted)]">
-              {item.helper}
-            </p>
-          </article>
-        ))}
-      </section>
-
-      <section className="business-card rounded-3xl p-4 sm:p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-[var(--primary)]">
-              Find stock
-            </p>
-            <h3 className="shop-display mt-1 text-3xl font-bold leading-none text-[var(--text)]">
-              Products to check
-            </h3>
-          </div>
-
-          <form className="grid gap-2 sm:grid-cols-[1fr_auto] lg:min-w-[560px]">
-            <input type="hidden" name="status" value={selectedStatus} />
-            <input type="hidden" name="take" value={take} />
-            <input type="hidden" name="mobileTake" value={mobileTake} />
-
-            <div className="relative min-w-0">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
-              <input
-                name="q"
-                defaultValue={q}
-                placeholder="Search name, category, size, color, or supplier"
-                className="h-11 w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] pl-10 pr-3 text-sm font-bold text-[var(--text)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)]"
-              />
-            </div>
-
-            <button className="h-11 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 text-sm font-black text-[var(--text)] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]">
-              Search
-            </button>
-          </form>
-        </div>
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          {filters.map((filter) => (
-            <Link
-              key={filter.label}
-              href={filterHref(filter.value || null)}
-              className={
-                filter.active
-                  ? 'inline-flex h-9 items-center justify-center rounded-2xl border border-[var(--primary)] bg-[var(--primary)] px-4 text-xs font-black text-white shadow-sm'
-                  : 'inline-flex h-9 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 text-xs font-black text-[var(--text)] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]'
-              }
-            >
-              {filter.label}
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {filteredRows.length === 0 ? (
-        <section className="business-card rounded-3xl p-6 text-center sm:p-10">
-          <h3 className="shop-display text-3xl font-bold text-[var(--text)]">
-            No stock found
-          </h3>
-          <p className="mx-auto mt-2 max-w-sm text-sm font-bold leading-6 text-[var(--muted)]">
-            Add products, add stock, or change your search.
-          </p>
-        </section>
-      ) : (
-        <>
-          <div className="hidden overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--card)] shadow-sm lg:block">
-            <table className="w-full table-fixed border-collapse text-left text-sm">
-              <thead className="border-b border-[var(--border)] bg-[var(--surface)] text-[11px] font-black uppercase tracking-[0.16em] text-[var(--muted)]">
-                <tr>
-                  <th className="w-[30%] px-4 py-3">Product</th>
-                  <th className="w-[18%] px-4 py-3">Details</th>
-                  <th className="w-[18%] px-4 py-3">Quantity</th>
-                  <th className="w-[18%] px-4 py-3">Value</th>
-                  <th className="w-[16%] px-4 py-3 text-right">Action</th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-[var(--border)]">
-                {desktopRows.map((row) => (
-                  <tr key={row.product.id} className="transition hover:bg-[var(--surface)]">
-                    <td className="px-4 py-5 align-top">
-                      <p className="break-words font-black text-[var(--text)]">
-                        {row.product.name}
-                      </p>
-                      <div className="mt-1 space-y-1 text-xs font-bold leading-5 text-[var(--muted)]">
-                        <p className="break-words">{row.product.category}</p>
-                        <p className="break-words">
-                          {row.product.supplierName || 'No supplier saved'}
-                        </p>
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-5 align-top">
-                      <p className="break-words font-black leading-6 text-[var(--text)]">
-                        {productDetails(row.product) || 'Not saved'}
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-5 align-top">
-                      <p className="break-words font-black text-[var(--text)]">
-                        {row.product.quantity} {row.product.unit}
-                      </p>
-                      <p className="mt-1 text-xs font-bold text-[var(--muted)]">
-                        Warn at {row.product.minQuantity}
-                      </p>
-                      <span
-                        className={`mt-2 inline-flex rounded-2xl border px-3 py-1 text-xs font-black ${row.stockState.className}`}
-                      >
-                        {row.stockState.text}
-                      </span>
-                    </td>
-
-                    <td className="px-4 py-5 align-top">
-                      <p className="break-words font-black text-[var(--text)]">
-                        {money(productValue(row.product))}
-                      </p>
-                      <p className="mt-1 text-xs font-bold text-[var(--muted)]">
-                        Available value
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-5 align-top">
-                      <div className="flex justify-end">
-                        <Link
-                          href={`/products/${row.product.id}/edit`}
-                          className="inline-flex h-9 items-center justify-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3 text-xs font-black text-[var(--text)] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]"
-                        >
-                          <Edit className="h-3.5 w-3.5" />
-                          Edit
-                        </Link>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="space-y-3 lg:hidden">
-            {mobileRows.map((row) => (
-              <article key={row.product.id} className="business-card rounded-3xl p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="break-words font-black text-[var(--text)]">
-                      {row.product.name}
-                    </p>
-                    <p className="mt-1 break-words text-xs font-bold leading-5 text-[var(--muted)]">
-                      {row.product.category}
-                    </p>
-                    <p className="mt-1 break-words text-xs font-bold leading-5 text-[var(--muted)]">
-                      {productDetails(row.product) || 'Details not saved'}
-                    </p>
-                  </div>
-
-                  <span
-                    className={`shrink-0 rounded-2xl border px-3 py-1 text-xs font-black ${row.stockState.className}`}
-                  >
-                    {row.stockState.text}
-                  </span>
-                </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
-                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                    <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
-                      Quantity
-                    </p>
-                    <p className="mt-1 break-words font-black text-[var(--text)]">
-                      {row.product.quantity} {row.product.unit}
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                    <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
-                      Warn at
-                    </p>
-                    <p className="mt-1 break-words font-black text-[var(--text)]">
-                      {row.product.minQuantity}
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                    <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
-                      Value
-                    </p>
-                    <p className="mt-1 break-words font-black text-[var(--text)]">
-                      {money(productValue(row.product))}
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                    <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
-                      Supplier
-                    </p>
-                    <p className="mt-1 break-words font-black leading-5 text-[var(--text)]">
-                      {row.product.supplierName || 'Not saved'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-2">
-                  <Link
-                    href="/stock/receive"
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-2xl border border-[var(--primary)] bg-[var(--primary)] px-3 text-xs font-black text-white shadow-sm transition hover:border-[var(--primary-strong)] hover:bg-[var(--primary-strong)]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add stock
-                  </Link>
-
-                  <Link
-                    href={`/products/${row.product.id}/edit`}
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3 text-xs font-black text-[var(--text)] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]"
-                  >
-                    <Edit className="h-3.5 w-3.5" />
-                    Edit
-                  </Link>
-                </div>
-              </article>
-            ))}
-          </div>
-
-          <div className="business-card rounded-3xl p-4 text-center">
-            <p className="hidden text-xs font-bold text-[var(--muted)] lg:block">
-              Showing {desktopRows.length} of {filteredRows.length}
-            </p>
-            <p className="text-xs font-bold text-[var(--muted)] lg:hidden">
-              Showing {mobileRows.length} of {filteredRows.length}
-            </p>
-
-            {desktopHasMore ? (
-              <Link
-                href={buildLoadMoreHref(
-                  q,
-                  selectedStatus,
-                  take + DESKTOP_PAGE_SIZE,
-                  mobileTake,
-                )}
-                className="mt-3 hidden h-10 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 text-sm font-black text-[var(--text)] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)] lg:inline-flex"
-              >
-                Load more
-              </Link>
-            ) : null}
-
-            {mobileHasMore ? (
-              <Link
-                href={buildLoadMoreHref(
-                  q,
-                  selectedStatus,
-                  take,
-                  mobileTake + MOBILE_PAGE_SIZE,
-                )}
-                className="mt-3 inline-flex h-10 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 text-sm font-black text-[var(--text)] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)] lg:hidden"
-              >
-                Load more
-              </Link>
-            ) : null}
-          </div>
-        </>
-      )}
-
-      <section className="business-card rounded-3xl p-5 sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-[var(--primary)]">
-              Recent stock added
-            </p>
-            <h3 className="shop-display mt-1 text-3xl font-bold leading-none text-[var(--text)]">
-              What came in recently
-            </h3>
           </div>
 
           <Link
             href="/stock/receive"
-            className="inline-flex h-10 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 text-sm font-black text-[var(--text)] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]"
+            prefetch
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-5 text-sm font-black text-white transition hover:bg-[var(--primary-strong)]"
           >
-            Add stock
+            <Plus className="h-4 w-4" />
+            Receive stock
           </Link>
         </div>
 
-        {arrivalList.length === 0 ? (
-          <p className="mt-4 text-sm font-bold leading-6 text-[var(--muted)]">
-            No stock has been added yet.
-          </p>
-        ) : (
-          <div className="mt-5 grid gap-3 lg:grid-cols-5">
-            {arrivalList.map((arrival) => (
-              <article
-                key={arrival.id}
-                className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4"
-              >
-                <p className="break-words font-black leading-5 text-[var(--text)]">
-                  {arrival.productName}
-                </p>
-                <p className="mt-2 text-xs font-bold text-[var(--muted)]">
-                  Added {arrival.quantityReceived}
-                </p>
-                <p className="mt-1 break-words text-xs font-bold leading-5 text-[var(--muted)]">
-                  {arrival.supplierName || 'Supplier not saved'}
-                </p>
-              </article>
-            ))}
+        <div className="grid grid-cols-3 border-t border-[var(--border)]">
+          <div className="border-r border-[var(--border)] px-4 py-3 sm:px-6">
+            <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+              Products
+            </p>
+
+            <p className="mt-1 text-lg font-black text-[var(--text)]">
+              {totalProducts}
+            </p>
           </div>
+
+          <div className="border-r border-[var(--border)] px-4 py-3 sm:px-6">
+            <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+              Low stock
+            </p>
+
+            <p className="mt-1 text-lg font-black text-[var(--text)]">
+              {lowStockCount}
+            </p>
+          </div>
+
+          <div className="px-4 py-3 sm:px-6">
+            <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+              Out of stock
+            </p>
+
+            <p className="mt-1 text-lg font-black text-[var(--text)]">
+              {outOfStockCount}
+            </p>
+          </div>
+        </div>
+
+        {user.role === 'OWNER' ? (
+          <div className="grid grid-cols-1 border-t border-[var(--border)] bg-[var(--surface)] sm:grid-cols-3">
+            <div className="border-b border-[var(--border)] px-5 py-4 sm:border-b-0 sm:border-r sm:px-6">
+              <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+                Inventory cost
+              </p>
+
+              <p className="mt-1.5 text-lg font-black tabular-nums text-[var(--text)]">
+                {money(inventoryCost)}
+              </p>
+
+              <p className="mt-1 text-xs font-bold text-[var(--muted)]">
+                At average buying cost
+              </p>
+            </div>
+
+            <div className="border-b border-[var(--border)] px-5 py-4 sm:border-b-0 sm:border-r sm:px-6">
+              <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+                Retail value
+              </p>
+
+              <p className="mt-1.5 text-lg font-black tabular-nums text-[var(--text)]">
+                {money(retailValue)}
+              </p>
+
+              <p className="mt-1 text-xs font-bold text-[var(--muted)]">
+                At current selling prices
+              </p>
+            </div>
+
+            <div className="px-5 py-4 sm:px-6">
+              <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+                Potential gross profit
+              </p>
+
+              <p className="mt-1.5 text-lg font-black tabular-nums text-[var(--text)]">
+                {money(
+                  potentialGrossProfit,
+                )}
+              </p>
+
+              <p className="mt-1 text-xs font-bold text-[var(--muted)]">
+                Before expenses /{' '}
+                {grossMarginPercent.toFixed(
+                  1,
+                )}
+                % margin
+              </p>
+            </div>
+          </div>
+        ) : null}
+
+        <form className="flex flex-col gap-2 border-t border-[var(--border)] px-5 py-4 sm:flex-row sm:px-6">
+          {selectedStatus ? (
+            <input
+              type="hidden"
+              name="status"
+              value={selectedStatus}
+            />
+          ) : null}
+
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+
+            <input
+              name="q"
+              defaultValue={q}
+              placeholder="Search product, category, age, size, or color"
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] pl-10 pr-3 text-sm font-bold text-[var(--text)] outline-none placeholder:text-[var(--muted)] focus:border-[var(--primary)]"
+            />
+          </div>
+
+          <button className="h-11 rounded-lg border border-[var(--border)] px-5 text-sm font-black text-[var(--text)] transition hover:border-[var(--primary)]">
+            Search
+          </button>
+        </form>
+
+        <div className="flex flex-wrap gap-2 border-t border-[var(--border)] px-5 py-3 sm:px-6">
+          {filters.map((filter) => {
+            const active =
+              selectedStatus ===
+              filter.value;
+
+            return (
+              <Link
+                key={filter.label}
+                href={buildFilterHref(
+                  q,
+                  filter.value,
+                )}
+                prefetch
+                className={
+                  active
+                    ? 'inline-flex h-9 items-center justify-center rounded-lg bg-[var(--primary)] px-4 text-xs font-black text-white'
+                    : 'inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-xs font-black text-[var(--text)] transition hover:border-[var(--primary)]'
+                }
+              >
+                {filter.label}
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+
+      {filteredCount === 0 ? (
+        <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-5 py-6 sm:px-6">
+          <h3 className="text-base font-black text-[var(--text)]">
+            No stock found
+          </h3>
+
+          <p className="mt-1 text-sm font-bold text-[var(--muted)]">
+            {q
+              ? 'Try another search or filter.'
+              : 'No products match this stock filter.'}
+          </p>
+        </section>
+      ) : (
+        <>
+          <section className="hidden overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] lg:block">
+            <table className="w-full table-fixed border-collapse text-left">
+              <thead className="border-b border-[var(--border)] bg-[var(--surface)] text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+                <tr>
+                  <th className="w-[58%] px-6 py-3">
+                    Product
+                  </th>
+
+                  <th className="w-[20%] px-6 py-3">
+                    Stock
+                  </th>
+
+                  <th className="w-[22%] px-6 py-3 text-right">
+                    Action
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-[var(--border)]">
+                {desktopItems.map(
+                  (item) => {
+                    const stock =
+                      stockState(
+                        item.quantity,
+                        item.minQuantity,
+                      );
+
+                    const details =
+                      productDetails(item);
+
+                    return (
+                      <tr
+                        key={item.id}
+                        className="transition hover:bg-[var(--surface)]"
+                      >
+                        <td className="px-6 py-4 align-middle">
+                          <p className="text-sm font-black text-[var(--text)]">
+                            {item.name}
+                          </p>
+
+                          <p className="mt-1 text-xs font-bold text-[var(--muted)]">
+                            {item.category}
+                          </p>
+
+                          {details ? (
+                            <p className="mt-1 text-xs font-bold leading-5 text-[var(--muted)]">
+                              {details}
+                            </p>
+                          ) : null}
+                        </td>
+
+                        <td className="px-6 py-4 align-middle">
+                          <p className="text-sm font-black text-[var(--text)]">
+                            {quantityLabel(
+                              item.quantity,
+                              item.unit,
+                            )}
+                          </p>
+
+                          <p
+                            className={`mt-1 text-xs font-black ${stock.className}`}
+                          >
+                            {stock.text}
+                          </p>
+                        </td>
+
+                        <td className="px-6 py-4 align-middle">
+                          <div className="flex justify-end">
+                            <Link
+                              href={`/stock/receive?product=${item.id}`}
+                              prefetch
+                              className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--primary)] px-4 text-xs font-black text-[var(--primary)] transition hover:bg-[var(--primary-soft)]"
+                            >
+                              Receive stock
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  },
+                )}
+              </tbody>
+            </table>
+          </section>
+
+          <section className="space-y-3 lg:hidden">
+            {mobileItems.map(
+              (item) => {
+                const stock =
+                  stockState(
+                    item.quantity,
+                    item.minQuantity,
+                  );
+
+                const details =
+                  productDetails(item);
+
+                return (
+                  <article
+                    key={item.id}
+                    className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]"
+                  >
+                    <div className="px-5 py-4">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-sm font-black text-[var(--text)]">
+                            {item.name}
+                          </p>
+
+                          <p className="mt-1 text-xs font-bold text-[var(--muted)]">
+                            {item.category}
+                          </p>
+                        </div>
+
+                        <p
+                          className={`shrink-0 text-xs font-black ${stock.className}`}
+                        >
+                          {stock.text}
+                        </p>
+                      </div>
+
+                      {details ? (
+                        <p className="mt-2 text-xs font-bold leading-5 text-[var(--muted)]">
+                          {details}
+                        </p>
+                      ) : null}
+
+                      <div className="mt-4 border-t border-[var(--border)] pt-4">
+                        <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+                          Stock
+                        </p>
+
+                        <p className="mt-1 text-sm font-black text-[var(--text)]">
+                          {quantityLabel(
+                            item.quantity,
+                            item.unit,
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="border-t border-[var(--border)] px-5 py-3">
+                      <Link
+                        href={`/stock/receive?product=${item.id}`}
+                        prefetch
+                        className="inline-flex h-10 w-full items-center justify-center rounded-lg border border-[var(--primary)] text-xs font-black text-[var(--primary)]"
+                      >
+                        Receive stock
+                      </Link>
+                    </div>
+                  </article>
+                );
+              },
+            )}
+          </section>
+
+          <div
+            className={
+              desktopPageCount > 1
+                ? 'hidden items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] px-5 py-4 lg:flex'
+                : 'hidden'
+            }
+          >
+            <p className="text-xs font-bold text-[var(--muted)]">
+              Showing {desktopStart}–
+              {desktopEnd} of{' '}
+              {filteredCount}
+            </p>
+
+            <div className="flex items-center gap-3">
+              {desktopPage > 1 ? (
+                <Link
+                  href={buildPageHref({
+                    q,
+                    status:
+                      selectedStatus,
+                    page:
+                      desktopPage - 1,
+                    mobile: false,
+                  })}
+                  prefetch
+                  className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-xs font-black text-[var(--text)]"
+                >
+                  Previous
+                </Link>
+              ) : (
+                <span className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-xs font-black text-[var(--muted)] opacity-50">
+                  Previous
+                </span>
+              )}
+
+              <p className="min-w-[92px] text-center text-xs font-black text-[var(--text)]">
+                Page {desktopPage} of{' '}
+                {desktopPageCount}
+              </p>
+
+              {desktopPage <
+              desktopPageCount ? (
+                <Link
+                  href={buildPageHref({
+                    q,
+                    status:
+                      selectedStatus,
+                    page:
+                      desktopPage + 1,
+                    mobile: false,
+                  })}
+                  prefetch
+                  className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-xs font-black text-[var(--text)]"
+                >
+                  Next
+                </Link>
+              ) : (
+                <span className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-xs font-black text-[var(--muted)] opacity-50">
+                  Next
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div
+            className={
+              mobilePageCount > 1
+                ? 'rounded-xl border border-[var(--border)] bg-[var(--card)] px-5 py-4 lg:hidden'
+                : 'hidden'
+            }
+          >
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs font-bold text-[var(--muted)]">
+                {mobileStart}–
+                {mobileEnd} of{' '}
+                {filteredCount}
+              </p>
+
+              <p className="text-xs font-black text-[var(--text)]">
+                Page {mobilePage} of{' '}
+                {mobilePageCount}
+              </p>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {mobilePage > 1 ? (
+                <Link
+                  href={buildPageHref({
+                    q,
+                    status:
+                      selectedStatus,
+                    page:
+                      mobilePage - 1,
+                    mobile: true,
+                  })}
+                  prefetch
+                  className="inline-flex h-10 items-center justify-center rounded-lg border border-[var(--border)] text-xs font-black text-[var(--text)]"
+                >
+                  Previous
+                </Link>
+              ) : (
+                <span className="inline-flex h-10 items-center justify-center rounded-lg border border-[var(--border)] text-xs font-black text-[var(--muted)] opacity-50">
+                  Previous
+                </span>
+              )}
+
+              {mobilePage <
+              mobilePageCount ? (
+                <Link
+                  href={buildPageHref({
+                    q,
+                    status:
+                      selectedStatus,
+                    page:
+                      mobilePage + 1,
+                    mobile: true,
+                  })}
+                  prefetch
+                  className="inline-flex h-10 items-center justify-center rounded-lg border border-[var(--border)] text-xs font-black text-[var(--text)]"
+                >
+                  Next
+                </Link>
+              ) : (
+                <span className="inline-flex h-10 items-center justify-center rounded-lg border border-[var(--border)] text-xs font-black text-[var(--muted)] opacity-50">
+                  Next
+                </span>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
+        <div className="px-5 py-4 sm:px-6">
+          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[var(--primary)]">
+            Stock history
+          </p>
+
+          <h3 className="mt-1 text-base font-black text-[var(--text)]">
+            Recently received
+          </h3>
+        </div>
+
+        {recentArrivals.length === 0 ? (
+          <div className="border-t border-[var(--border)] px-5 py-5 sm:px-6">
+            <p className="text-sm font-bold text-[var(--muted)]">
+              No stock received yet.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="hidden border-t border-[var(--border)] lg:block">
+              <table className="w-full table-fixed border-collapse text-left">
+                <thead className="border-b border-[var(--border)] bg-[var(--surface)] text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+                  <tr>
+                    <th className="w-[38%] px-6 py-3">
+                      Product
+                    </th>
+
+                    <th className="w-[16%] px-6 py-3">
+                      Received
+                    </th>
+
+                    <th className="w-[24%] px-6 py-3">
+                      Recorded by
+                    </th>
+
+                    <th className="w-[22%] px-6 py-3">
+                      When
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-[var(--border)]">
+                  {recentArrivals.map(
+                    (arrival) => {
+                      const details = [
+                        arrival.supplierName,
+                        arrival.reference,
+                      ]
+                        .filter(Boolean)
+                        .join(' / ');
+
+                      return (
+                        <tr key={arrival.id}>
+                          <td className="px-6 py-4">
+                            <p className="text-sm font-black text-[var(--text)]">
+                              {
+                                arrival.productName
+                              }
+                            </p>
+
+                            {details ? (
+                              <p className="mt-1 text-xs font-bold text-[var(--muted)]">
+                                {details}
+                              </p>
+                            ) : null}
+                          </td>
+
+                          <td className="px-6 py-4 text-sm font-black text-[var(--text)]">
+                            +
+                            {quantityLabel(
+                              arrival.quantityReceived,
+                              arrival.unit,
+                            )}
+                          </td>
+
+                          <td className="px-6 py-4 text-sm font-bold text-[var(--text)]">
+                            {
+                              arrival.receivedBy
+                            }
+                          </td>
+
+                          <td className="px-6 py-4">
+                            <p className="text-sm font-bold text-[var(--muted)]">
+                              {formatReceivedAt(
+                                arrival.arrivedAt,
+                              )}
+                            </p>
+
+                            <Link
+                              href={`/stock/received/${arrival.id}/fix`}
+                              prefetch
+                              className="mt-2 inline-flex text-xs font-black text-[var(--primary)] hover:text-[var(--primary-strong)]"
+                            >
+                              {user.role === 'OWNER'
+                                ? 'Fix mistake'
+                                : 'Ask owner to fix'}
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    },
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] lg:hidden">
+              {recentArrivals.map(
+                (arrival) => {
+                  const details = [
+                    arrival.supplierName,
+                    arrival.reference,
+                  ]
+                    .filter(Boolean)
+                    .join(' / ');
+
+                  return (
+                    <article
+                      key={arrival.id}
+                      className="px-5 py-4"
+                    >
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-sm font-black text-[var(--text)]">
+                            {
+                              arrival.productName
+                            }
+                          </p>
+
+                          {details ? (
+                            <p className="mt-1 text-xs font-bold leading-5 text-[var(--muted)]">
+                              {details}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <p className="shrink-0 text-sm font-black text-[var(--success)]">
+                          +
+                          {quantityLabel(
+                            arrival.quantityReceived,
+                            arrival.unit,
+                          )}
+                        </p>
+                      </div>
+
+                      <p className="mt-2 text-xs font-bold text-[var(--muted)]">
+                        {arrival.receivedBy}{' '}
+                        /{' '}
+                        {formatReceivedAt(
+                          arrival.arrivedAt,
+                        )}
+                      </p>
+
+                      <Link
+                        href={`/stock/received/${arrival.id}/fix`}
+                        prefetch
+                        className="mt-3 inline-flex h-9 w-full items-center justify-center rounded-lg border border-[var(--border)] text-xs font-black text-[var(--text)]"
+                      >
+                        {user.role === 'OWNER'
+                          ? 'Fix mistake'
+                          : 'Ask owner to fix'}
+                      </Link>
+                    </article>
+                  );
+                },
+              )}
+            </div>
+          </>
         )}
       </section>
     </section>

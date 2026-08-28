@@ -120,6 +120,69 @@
       "when": 1783682191344,
       "tag": "0016_polite_ego",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1787746860910,
+      "tag": "0017_brave_dracula",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1787753053618,
+      "tag": "0018_nifty_bushwacker",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1787755175275,
+      "tag": "0019_perfect_odin",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1787767162732,
+      "tag": "0020_hot_jasper_sitwell",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1787831092513,
+      "tag": "0021_high_gorilla_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1787840523614,
+      "tag": "0022_numerous_solo",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1787845162267,
+      "tag": "0023_military_micromacro",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1787904811826,
+      "tag": "0024_fresh_wiccan",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1787915414562,
+      "tag": "0025_woozy_firedrake",
+      "breakpoints": true
     }
   ]
 }

@@ -1,20 +1,36 @@
+import { eq } from 'drizzle-orm';
 import { db } from '@mamas-pride/db/client';
 import {
-  debtPayments,
   expenses,
   moneyAdditions,
   moneyTransfers,
-  sales,
+  salePayments,
 } from '@mamas-pride/db/schema';
 
-export type PaymentMethod = 'CASH' | 'MOBILE_MONEY' | 'BANK' | 'CARD';
+export type PaymentMethod =
+  | 'CASH'
+  | 'MOBILE_MONEY'
+  | 'BANK'
+  | 'CARD';
 
-export const paymentMethods: PaymentMethod[] = ['CASH', 'MOBILE_MONEY', 'BANK', 'CARD'];
+export const paymentMethods:
+  PaymentMethod[] = [
+    'CASH',
+    'MOBILE_MONEY',
+    'BANK',
+    'CARD',
+  ];
 
-export function paymentName(value: string) {
-  const names: Record<string, string> = {
+export function paymentName(
+  value: string,
+) {
+  const names: Record<
+    string,
+    string
+  > = {
     CASH: 'Cash',
-    MOBILE_MONEY: 'Mobile money',
+    MOBILE_MONEY:
+      'Mobile money',
     BANK: 'Bank',
     CARD: 'Card',
   };
@@ -23,54 +39,188 @@ export function paymentName(value: string) {
 }
 
 export async function getMoneyBalances() {
-  const [saleList, debtPaymentList, expenseList, transferList, additionList] =
-    await Promise.all([
-      db.select().from(sales),
-      db.select().from(debtPayments),
-      db.select().from(expenses),
-      db.select().from(moneyTransfers),
-      db.select().from(moneyAdditions),
-    ]);
+  const [
+    paymentList,
+    expenseList,
+    transferList,
+    additionList,
+  ] = await Promise.all([
+    db
+      .select()
+      .from(salePayments)
+      .where(
+        eq(
+          salePayments.isActive,
+          true,
+        ),
+      ),
 
-  return paymentMethods.map((method) => {
-    const addedMoney = additionList
-      .filter((addition) => addition.paymentMethod === method)
-      .reduce((sum, addition) => sum + Number(addition.amount), 0);
+    db
+      .select()
+      .from(expenses),
 
-    const salesIn = saleList
-      .filter((sale) => sale.paymentMethod === method)
-      .reduce((sum, sale) => sum + Number(sale.paidAmount), 0);
+    db
+      .select()
+      .from(moneyTransfers),
 
-    const debtIn = debtPaymentList
-      .filter((payment) => payment.paymentMethod === method)
-      .reduce((sum, payment) => sum + Number(payment.amount), 0);
+    db
+      .select()
+      .from(moneyAdditions),
+  ]);
 
-    const expensesOut = expenseList
-      .filter((expense) => expense.paymentMethod === method)
-      .reduce((sum, expense) => sum + Number(expense.amount), 0);
+  return paymentMethods.map(
+    (method) => {
+      /*
+       * Customer money entering this payment method.
+       *
+       * receivedAmount is the actual amount handed over
+       * before any refund/change is returned.
+       */
+      const customerIn =
+        paymentList
+          .filter(
+            (payment) =>
+              payment
+                .paymentMethod ===
+              method,
+          )
+          .reduce(
+            (sum, payment) =>
+              sum +
+              Number(
+                payment
+                  .receivedAmount,
+              ),
+            0,
+          );
 
-    const transferIn = transferList
-      .filter((transfer) => transfer.toPaymentMethod === method)
-      .reduce((sum, transfer) => sum + Number(transfer.amount), 0);
+      /*
+       * Refund/change leaves the method it was
+       * actually returned from.
+       */
+      const customerReturnsOut =
+        paymentList
+          .filter(
+            (payment) =>
+              payment
+                .returnMethod ===
+              method,
+          )
+          .reduce(
+            (sum, payment) =>
+              sum +
+              Number(
+                payment
+                  .returnedAmount,
+              ),
+            0,
+          );
 
-    const transferOut = transferList
-      .filter((transfer) => transfer.fromPaymentMethod === method)
-      .reduce((sum, transfer) => sum + Number(transfer.amount), 0);
+      const addedMoney =
+        additionList
+          .filter(
+            (addition) =>
+              addition
+                .paymentMethod ===
+              method,
+          )
+          .reduce(
+            (sum, addition) =>
+              sum +
+              Number(
+                addition.amount,
+              ),
+            0,
+          );
 
-    const moneyIn = addedMoney + salesIn + debtIn + transferIn;
-    const moneyOut = expensesOut + transferOut;
+      const expensesOut =
+        expenseList
+          .filter(
+            (expense) =>
+              expense
+                .paymentMethod ===
+              method,
+          )
+          .reduce(
+            (sum, expense) =>
+              sum +
+              Number(
+                expense.amount,
+              ),
+            0,
+          );
 
-    return {
-      method,
-      name: paymentName(method),
-      balance: moneyIn - moneyOut,
-      moneyIn,
-      moneyOut,
-    };
-  });
+      const transferIn =
+        transferList
+          .filter(
+            (transfer) =>
+              transfer
+                .toPaymentMethod ===
+              method,
+          )
+          .reduce(
+            (sum, transfer) =>
+              sum +
+              Number(
+                transfer.amount,
+              ),
+            0,
+          );
+
+      const transferOut =
+        transferList
+          .filter(
+            (transfer) =>
+              transfer
+                .fromPaymentMethod ===
+              method,
+          )
+          .reduce(
+            (sum, transfer) =>
+              sum +
+              Number(
+                transfer.amount,
+              ),
+            0,
+          );
+
+      const moneyIn =
+        addedMoney +
+        customerIn +
+        transferIn;
+
+      const moneyOut =
+        customerReturnsOut +
+        expensesOut +
+        transferOut;
+
+      return {
+        method,
+        name:
+          paymentName(
+            method,
+          ),
+        balance:
+          moneyIn -
+          moneyOut,
+        moneyIn,
+        moneyOut,
+      };
+    },
+  );
 }
 
-export async function getPaymentMethodBalance(method: PaymentMethod) {
-  const balances = await getMoneyBalances();
-  return balances.find((balance) => balance.method === method)?.balance || 0;
+export async function getPaymentMethodBalance(
+  method: PaymentMethod,
+) {
+  const balances =
+    await getMoneyBalances();
+
+  return (
+    balances.find(
+      (balance) =>
+        balance.method ===
+        method,
+    )?.balance || 0
+  );
 }

@@ -23,6 +23,8 @@ export const saleFormSchema = z.object({
   newCustomerName: z.string().trim().max(160).optional(),
   newCustomerPhone: z.string().trim().max(40).optional(),
   paymentMethod: z.enum(['CASH', 'MOBILE_MONEY', 'BANK', 'CARD']),
+  discountAmount: moneySchema.default('0'),
+  discountReason: z.string().trim().max(1000).optional(),
   amountReceived: moneySchema,
   changeReturned: moneySchema.default('0'),
   extraKept: moneySchema.default('0'),

@@ -1,15 +1,10 @@
 import { z } from 'zod';
 
-const moneyPattern = /^[0-9]+(\.[0-9]{1,2})?$/;
-
-const optionalMoneySchema = z
+const moneySchema = z
   .string()
   .trim()
-  .optional()
-  .refine(
-    (value) => !value || moneyPattern.test(value),
-    'Enter a valid amount.',
-  );
+  .regex(/^[0-9]+(\.[0-9]{1,2})?$/, 'Enter a valid amount.')
+  .refine((value) => Number(value) > 0, 'Selling price must be more than zero.');
 
 const wholeNumberSchema = z
   .string()
@@ -18,29 +13,50 @@ const wholeNumberSchema = z
 
 export const productFormSchema = z.object({
   itemType: z.literal('PRODUCT'),
-  name: z.string().trim().min(2, 'Product name is required.').max(180),
-  category: z.string().trim().min(2, 'Category is required.').max(120),
-  customerType: z
+  name: z
     .string()
     .trim()
-    .min(2, 'Choose who this product is for.')
-    .max(40),
-  size: z.string().trim().max(60).optional(),
-  color: z.string().trim().max(80).optional(),
-  unit: z
+    .min(2, 'Product name is required.')
+    .max(180),
+
+  category: z
     .string()
     .trim()
-    .min(1, 'Choose how this item is counted.')
-    .max(40),
-  supplierName: z.string().trim().max(160).optional(),
-  buyingPrice: optionalMoneySchema,
-  sellingPrice: optionalMoneySchema.refine(
-    (value) => Number(value || '0') > 0,
-    'Selling price must be more than zero.',
-  ),
-  quantity: wholeNumberSchema,
+    .min(2, 'Category is required.')
+    .max(120),
+
+  customerType: z.enum(['Girl', 'Boy', 'Unisex']),
+
+  ageStage: z
+    .string()
+    .trim()
+    .max(60)
+    .optional(),
+
+  size: z
+    .string()
+    .trim()
+    .max(60)
+    .optional(),
+
+  color: z
+    .string()
+    .trim()
+    .max(80)
+    .optional(),
+
+  unit: z.enum(['piece', 'pair', 'set', 'pack']),
+
+  sellingPrice: moneySchema,
+
   minQuantity: wholeNumberSchema,
-  notes: z.string().trim().max(1000).optional(),
+
+  notes: z
+    .string()
+    .trim()
+    .max(1000)
+    .optional(),
 });
 
-export type ProductFormInput = z.infer<typeof productFormSchema>;
+export type ProductFormInput =
+  z.infer<typeof productFormSchema>;

@@ -1,395 +1,781 @@
 import Link from 'next/link';
-import { desc, eq, ilike, or } from 'drizzle-orm';
-import { Search } from 'lucide-react';
-import { requireOwner } from '@/lib/auth/session';
-import { db } from '@mamas-pride/db/client';
-import { cashDrawers, expenses } from '@mamas-pride/db/schema';
-import { createExpenseAction } from '@/lib/expenses/actions';
+import {
+  desc,
+  eq,
+  ilike,
+  or,
+} from 'drizzle-orm';
+import {
+  Search,
+} from 'lucide-react';
+
+import {
+  db,
+} from '@mamas-pride/db/client';
+import {
+  cashDrawers,
+  expenses,
+} from '@mamas-pride/db/schema';
+
+import {
+  requireUser,
+} from '@/lib/auth/session';
+import {
+  createExpenseAction,
+} from '@/lib/expenses/actions';
+
 
 type ExpensesPageProps = {
-  searchParams?: Promise<{
-    q?: string;
-    take?: string;
-    error?: string;
-    added?: string;
-  }>;
+  searchParams?:
+    Promise<{
+      q?: string;
+      take?: string;
+      error?: string;
+      added?: string;
+      add?: string;
+    }>;
 };
+
 
 const PAGE_SIZE = 10;
 
-function money(value: string | number) {
-  return `RWF ${Number(value).toLocaleString('en-US')}`;
+
+function money(
+  value:
+    | string
+    | number,
+) {
+  return `RWF ${Number(
+    value || 0,
+  ).toLocaleString(
+    'en-US',
+  )}`;
 }
 
-function paymentName(value: string) {
-  const names: Record<string, string> = {
-    CASH: 'Cash',
-    MOBILE_MONEY: 'Mobile money',
-    BANK: 'Bank',
-    CARD: 'Card',
+
+function paymentName(
+  value: string,
+) {
+  const names:
+    Record<
+      string,
+      string
+    > = {
+    CASH:
+      'Cash',
+
+    MOBILE_MONEY:
+      'Mobile money',
+
+    BANK:
+      'Bank',
+
+    CARD:
+      'Card',
   };
 
-  return names[value] || value;
-}
-
-function isToday(value: Date) {
-  const today = new Date();
-
   return (
-    value.getFullYear() === today.getFullYear() &&
-    value.getMonth() === today.getMonth() &&
-    value.getDate() === today.getDate()
+    names[value] ||
+    value
   );
 }
 
-function isThisMonth(value: Date) {
-  const today = new Date();
 
-  return value.getFullYear() === today.getFullYear() && value.getMonth() === today.getMonth();
+function kigaliDateKey(
+  value: Date,
+) {
+  const parts =
+    new Intl.DateTimeFormat(
+      'en-US',
+      {
+        timeZone:
+          'Africa/Kigali',
+
+        year:
+          'numeric',
+
+        month:
+          '2-digit',
+
+        day:
+          '2-digit',
+      },
+    ).formatToParts(
+      value,
+    );
+
+  const year =
+    parts.find(
+      (part) =>
+        part.type ===
+        'year',
+    )?.value;
+
+  const month =
+    parts.find(
+      (part) =>
+        part.type ===
+        'month',
+    )?.value;
+
+  const day =
+    parts.find(
+      (part) =>
+        part.type ===
+        'day',
+    )?.value;
+
+  return `${year}-${month}-${day}`;
 }
 
-function buildLoadMoreHref(q: string, nextTake: number) {
-  const params = new URLSearchParams();
+
+function isToday(
+  value: Date,
+) {
+  return (
+    kigaliDateKey(
+      value,
+    ) ===
+    kigaliDateKey(
+      new Date(),
+    )
+  );
+}
+
+
+function niceDate(
+  value: Date,
+) {
+  return new Intl.DateTimeFormat(
+    'en-US',
+    {
+      timeZone:
+        'Africa/Kigali',
+
+      month:
+        'short',
+
+      day:
+        'numeric',
+
+      hour:
+        '2-digit',
+
+      minute:
+        '2-digit',
+    },
+  ).format(
+    value,
+  );
+}
+
+
+function buildLoadMoreHref(
+  q: string,
+  nextTake: number,
+) {
+  const params =
+    new URLSearchParams();
 
   if (q) {
-    params.set('q', q);
+    params.set(
+      'q',
+      q,
+    );
   }
 
-  params.set('take', String(nextTake));
+  params.set(
+    'take',
+    String(
+      nextTake,
+    ),
+  );
 
   return `/expenses?${params.toString()}`;
 }
 
+
+function buildAddHref(
+  q: string,
+) {
+  const params =
+    new URLSearchParams();
+
+  params.set(
+    'add',
+    '1',
+  );
+
+  if (q) {
+    params.set(
+      'q',
+      q,
+    );
+  }
+
+  return `/expenses?${params.toString()}`;
+}
+
+
 export default async function ExpensesPage({
   searchParams,
 }: ExpensesPageProps) {
-  await requireOwner();
+  const user =
+    await requireUser();
 
-  const params = await searchParams;
-  const q = params?.q?.trim() || '';
-  const take = Math.max(PAGE_SIZE, Number(params?.take || PAGE_SIZE));
-  const error = params?.error || '';
-  const added = params?.added === '1';
+  const isOwner =
+    user.role ===
+    'OWNER';
 
-  const [expenseList, openDrawer] = await Promise.all([
-    db
-      .select()
-      .from(expenses)
-      .where(
-        q
-          ? or(
-              ilike(expenses.name, `%${q}%`),
-              ilike(expenses.category, `%${q}%`),
-              ilike(expenses.notes, `%${q}%`),
-            )
-          : undefined,
+  const params =
+    await searchParams;
+
+  const q =
+    params?.q?.trim() ||
+    '';
+
+  const take =
+    Math.max(
+      PAGE_SIZE,
+      Number(
+        params?.take ||
+        PAGE_SIZE,
+      ) ||
+        PAGE_SIZE,
+    );
+
+  const error =
+    params?.error ||
+    '';
+
+  const added =
+    params?.added ===
+    '1';
+
+  const showAdd =
+    params?.add ===
+      '1' ||
+    Boolean(
+      error,
+    );
+
+  const [
+    expenseList,
+    openDrawer,
+  ] =
+    await Promise.all([
+      db
+        .select()
+        .from(
+          expenses,
+        )
+        .where(
+          q
+            ? or(
+                ilike(
+                  expenses.name,
+                  `%${q}%`,
+                ),
+                ilike(
+                  expenses.category,
+                  `%${q}%`,
+                ),
+                ilike(
+                  expenses.notes,
+                  `%${q}%`,
+                ),
+              )
+            : undefined,
+        )
+        .orderBy(
+          desc(
+            expenses.expenseDate,
+          ),
+        ),
+
+      db.query.cashDrawers.findFirst(
+        {
+          where:
+            eq(
+              cashDrawers.status,
+              'OPEN',
+            ),
+
+          orderBy:
+            desc(
+              cashDrawers.openedAt,
+            ),
+        },
+      ),
+    ]);
+
+  const roleExpenses =
+    isOwner
+      ? expenseList
+      : expenseList.filter(
+          (
+            expense,
+          ) =>
+            isToday(
+              expense.expenseDate,
+            ),
+        );
+
+  const visibleExpenses =
+    roleExpenses.slice(
+      0,
+      take,
+    );
+
+  const hasMore =
+    roleExpenses.length >
+    visibleExpenses.length;
+
+  const todayTotal =
+    roleExpenses
+      .filter(
+        (
+          expense,
+        ) =>
+          isToday(
+            expense.expenseDate,
+          ),
       )
-      .orderBy(desc(expenses.expenseDate)),
-    db.query.cashDrawers.findFirst({
-      where: eq(cashDrawers.status, 'OPEN'),
-      orderBy: desc(cashDrawers.openedAt),
-    }),
-  ]);
+      .reduce(
+        (
+          sum,
+          expense,
+        ) =>
+          sum +
+          Number(
+            expense.amount,
+          ),
+        0,
+      );
 
-  const visibleExpenses = expenseList.slice(0, take);
-  const hasMore = expenseList.length > visibleExpenses.length;
-
-  const todayExpenses = expenseList.filter((expense) => isToday(expense.expenseDate));
-  const monthExpenses = expenseList.filter((expense) => isThisMonth(expense.expenseDate));
-
-  const todayTotal = todayExpenses.reduce((sum, expense) => sum + Number(expense.amount), 0);
-  const monthTotal = monthExpenses.reduce((sum, expense) => sum + Number(expense.amount), 0);
-  const allTotal = expenseList.reduce((sum, expense) => sum + Number(expense.amount), 0);
-
-  const summary = [
-    { label: 'Today', value: money(todayTotal), helper: 'Money spent today' },
-    { label: 'This month', value: money(monthTotal), helper: 'Money spent this month' },
-    { label: 'All expenses', value: money(allTotal), helper: 'Total recorded expenses' },
-    { label: 'Records', value: expenseList.length, helper: 'Expense entries' },
-  ];
+  const hasExpenses =
+    roleExpenses.length >
+    0;
 
   return (
-    <section className="space-y-5">
-      <div className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222] sm:p-5">
-        <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[var(--primary)]">
-          Owner spending
-        </p>
-        <h2 className="mt-2 font-display text-3xl font-black tracking-tight text-[#222222] dark:text-[#F5F5F5] sm:text-4xl">
-          Expenses
-        </h2>
-        <p className="mt-2 max-w-2xl text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">
-          Record shop costs like rent, transport, packaging, electricity, repairs, and other money that went out.
-        </p>
-      </div>
+    <section className="space-y-4">
+      <header className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-5 py-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[var(--primary)]">
+              Expenses
+            </p>
 
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {summary.map((item) => (
-          <article
-            key={item.label}
-            className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222]"
-          >
-            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[#6B7280] dark:text-[#A3A3A3]">
-              {item.label}
-            </p>
-            <p className="mt-2 break-words text-lg font-black tracking-tight text-[#E85D5D] sm:text-xl">
-              {item.value}
-            </p>
-            <p className="mt-1 text-xs font-semibold leading-5 text-[#6B7280] dark:text-[#A3A3A3]">
-              {item.helper}
-            </p>
-          </article>
-        ))}
-      </section>
+            <h2 className="mt-1 font-display text-2xl font-black tracking-tight text-[var(--text)]">
+              Expenses
+            </h2>
 
-      <section className="grid gap-4 xl:grid-cols-[390px_1fr]">
+            <p className="mt-1 text-sm font-semibold text-[var(--muted)]">
+              Record money spent by the shop.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {isOwner &&
+            todayTotal > 0 ? (
+              <div className="text-right">
+                <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
+                  Spent today
+                </p>
+
+                <p className="mt-1 text-sm font-black text-[var(--text)]">
+                  {money(
+                    todayTotal,
+                  )}
+                </p>
+              </div>
+            ) : null}
+
+            {!showAdd ? (
+              <Link
+                href={buildAddHref(
+                  q,
+                )}
+                className="inline-flex h-10 items-center justify-center rounded-lg bg-[var(--primary)] px-4 text-sm font-black text-white transition hover:bg-[var(--primary-strong)]"
+              >
+                Add expense
+              </Link>
+            ) : (
+              <Link
+                href="/expenses"
+                className="inline-flex h-10 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-sm font-black text-[var(--text)] transition hover:border-[var(--primary)]"
+              >
+                Close
+              </Link>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {added ? (
+        <div className="rounded-lg border border-[#5F8A63]/40 bg-[#5F8A63]/10 px-4 py-3 text-sm font-bold text-[#5F8A63] dark:text-[#79C27D]">
+          Expense saved.
+        </div>
+      ) : null}
+
+      {showAdd ? (
         <form
-          action={createExpenseAction}
-          className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222] sm:p-5"
+          action={
+            createExpenseAction
+          }
+          className="rounded-xl border border-[var(--border)] bg-[var(--card)]"
         >
-          <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
-            New expense
-          </p>
-          <h3 className="mt-2 font-display text-2xl font-black text-[#222222] dark:text-[#F5F5F5]">
-            Add expense
-          </h3>
-          <p className="mt-1 text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">
-            Cash expenses need an open cash drawer.
-          </p>
+          <header className="border-b border-[var(--border)] px-5 py-4">
+            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[var(--primary)]">
+              New expense
+            </p>
 
-          {!openDrawer ? (
-            <div className="mt-4 rounded-2xl border border-[#F2C94C]/50 bg-[#F2C94C]/10 px-4 py-3 text-sm font-bold text-[#8A5A00] dark:text-[#FFD45A]">
-              Cash drawer is closed. You can save Mobile money, Bank, or Card expenses. Open the drawer first for Cash.
-            </div>
-          ) : null}
+            <h3 className="mt-1 text-xl font-black text-[var(--text)]">
+              Add expense
+            </h3>
 
-          <div className="mt-5 space-y-4">
-            <div className="space-y-2">
-              <label htmlFor="name" className="text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-                Expense name
-              </label>
-              <input
-                id="name"
-                name="name"
-                required
-                placeholder="Rent, transport, electricity"
-                className="h-11 w-full rounded-2xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-[#222222] outline-none transition placeholder:text-[#9CA3AF] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
-              />
-            </div>
+            <p className="mt-1 text-sm font-semibold text-[var(--muted)]">
+              Record what was paid and how it was paid.
+            </p>
+          </header>
 
-            <div className="space-y-2">
-              <label htmlFor="category" className="text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-                Category
-              </label>
-              <input
-                id="category"
-                name="category"
-                required
-                defaultValue="Shop costs"
-                placeholder="Rent, transport, packaging"
-                className="h-11 w-full rounded-2xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-[#222222] outline-none transition placeholder:text-[#9CA3AF] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
-              />
-            </div>
+          <div className="space-y-5 px-5 py-5">
+            {!openDrawer ? (
+              <div className="rounded-lg border border-[#F2C94C]/50 bg-[#F2C94C]/10 px-4 py-3 text-sm font-bold text-[#8A5A00] dark:text-[#FFD45A]">
+                Cash is unavailable until the cash drawer is opened. Mobile money, Bank, and Card can still be used.
+              </div>
+            ) : null}
 
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-2">
-                <label htmlFor="amount" className="text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-                  Amount
-                </label>
+            {error ? (
+              <div className="rounded-lg border border-[var(--danger)] px-4 py-3 text-sm font-bold text-[var(--danger)]">
+                {error}
+              </div>
+            ) : null}
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="block">
+                <span className="text-sm font-black text-[var(--text)]">
+                  Expense name
+                </span>
+
                 <input
-                  id="amount"
+                  name="name"
+                  required
+                  placeholder="Transport, electricity, packaging"
+                  className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm font-semibold text-[var(--text)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--primary)]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="text-sm font-black text-[var(--text)]">
+                  Category
+                </span>
+
+                <input
+                  name="category"
+                  required
+                  defaultValue="Shop costs"
+                  placeholder="Shop costs"
+                  className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm font-semibold text-[var(--text)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--primary)]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="text-sm font-black text-[var(--text)]">
+                  Amount
+                </span>
+
+                <input
                   name="amount"
                   inputMode="decimal"
                   required
                   placeholder="5000"
-                  className="h-11 w-full rounded-2xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-[#222222] outline-none transition placeholder:text-[#9CA3AF] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
+                  className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm font-semibold text-[var(--text)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--primary)]"
                 />
-              </div>
+              </label>
 
-              <div className="space-y-2">
-                <label htmlFor="expenseDate" className="text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-                  Date
+              <label className="block">
+                <span className="text-sm font-black text-[var(--text)]">
+                  Paid from
+                </span>
+
+                <select
+                  name="paymentMethod"
+                  defaultValue={
+                    openDrawer
+                      ? 'CASH'
+                      : 'MOBILE_MONEY'
+                  }
+                  className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm font-black text-[var(--text)] outline-none transition focus:border-[var(--primary)]"
+                >
+                  <option value="CASH">
+                    Cash
+                  </option>
+
+                  <option value="MOBILE_MONEY">
+                    Mobile money
+                  </option>
+
+                  <option value="BANK">
+                    Bank
+                  </option>
+
+                  <option value="CARD">
+                    Card
+                  </option>
+                </select>
+              </label>
+
+              {isOwner ? (
+                <label className="block">
+                  <span className="text-sm font-black text-[var(--text)]">
+                    Date
+                  </span>
+
+                  <input
+                    name="expenseDate"
+                    type="date"
+                    className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm font-semibold text-[var(--text)] outline-none transition focus:border-[var(--primary)]"
+                  />
+
+                  <span className="mt-2 block text-xs font-semibold text-[var(--muted)]">
+                    Cash expenses must be for today.
+                  </span>
                 </label>
-                <input
-                  id="expenseDate"
-                  name="expenseDate"
-                  type="date"
-                  className="h-11 w-full rounded-2xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-[#222222] outline-none transition focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
+              ) : null}
+
+              <label className="block md:col-span-2">
+                <span className="text-sm font-black text-[var(--text)]">
+                  Notes
+                </span>
+
+                <span className="ml-2 text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+                  Optional
+                </span>
+
+                <textarea
+                  name="notes"
+                  rows={3}
+                  placeholder="Anything useful about this expense"
+                  className="mt-2 w-full resize-none rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-3 text-sm font-semibold text-[var(--text)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--primary)]"
                 />
-              </div>
+              </label>
             </div>
 
-            <div className="space-y-2">
-              <label htmlFor="paymentMethod" className="text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-                Paid from
-              </label>
-              <select
-                id="paymentMethod"
-                name="paymentMethod"
-                defaultValue={openDrawer ? 'CASH' : 'MOBILE_MONEY'}
-                className="h-11 w-full rounded-2xl border border-neutral-200 bg-white px-3 text-sm font-black text-[#222222] outline-none transition focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              {!isOwner ? (
+                <p className="text-xs font-semibold text-[var(--muted)]">
+                  Recorded for today
+                </p>
+              ) : (
+                <span />
+              )}
+
+              <button
+                type="submit"
+                className="inline-flex h-11 items-center justify-center rounded-lg bg-[var(--primary)] px-5 text-sm font-black text-white transition hover:bg-[var(--primary-strong)]"
               >
-                <option value="CASH">Cash</option>
-                <option value="MOBILE_MONEY">Mobile money</option>
-                <option value="BANK">Bank</option>
-                <option value="CARD">Card</option>
-              </select>
-            </div>
-
-            <div className="space-y-2">
-              <label htmlFor="notes" className="text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-                Notes
-              </label>
-              <textarea
-                id="notes"
-                name="notes"
-                rows={3}
-                placeholder="Optional"
-                className="w-full resize-none rounded-2xl border border-neutral-200 bg-white px-3 py-3 text-sm font-semibold text-[#222222] outline-none transition placeholder:text-[#9CA3AF] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
-              />
+                Save expense
+              </button>
             </div>
           </div>
+        </form>
+      ) : null}
 
-          {error ? (
-            <div className="mt-4 rounded-2xl border border-[#F2C94C]/50 bg-[#F2C94C]/10 px-4 py-3 text-sm font-bold text-[#8A5A00] dark:text-[#FFD45A]">
-              {error}
-            </div>
-          ) : null}
+      {hasExpenses ||
+      q ? (
+        <form className="flex gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
 
-          {added ? (
-            <div className="mt-4 rounded-2xl border border-[#5F8A63]/40 bg-[#5F8A63]/10 px-4 py-3 text-sm font-bold text-[#5F8A63] dark:text-[#79C27D]">
-              Expense saved.
-            </div>
-          ) : null}
+            <input
+              name="q"
+              defaultValue={
+                q
+              }
+              placeholder="Search expense or category"
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] pl-10 pr-3 text-sm font-semibold text-[var(--text)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--primary)]"
+            />
+          </div>
 
-          <button className="mt-5 h-11 w-full rounded-2xl bg-[var(--primary)] px-5 text-sm font-black text-white shadow-sm transition hover:bg-[var(--primary-strong)]">
-            Save expense
+          <button
+            type="submit"
+            className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-sm font-black text-[var(--text)] transition hover:border-[var(--primary)]"
+          >
+            Search
           </button>
         </form>
+      ) : null}
 
-        <div className="space-y-4">
-          <div className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222]">
-            <form className="grid gap-2 sm:grid-cols-[1fr_auto]">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
-                <input
-                  name="q"
-                  defaultValue={q}
-                  placeholder="Search expense, category, or notes"
-                  className="h-11 w-full rounded-2xl border border-neutral-200 bg-white pl-10 pr-3 text-sm font-semibold text-[#222222] outline-none transition placeholder:text-[#9CA3AF] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
-                />
-              </div>
-              <button className="h-11 rounded-2xl border border-neutral-200 bg-white px-5 text-sm font-black text-[#222222] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]">
-                Search
-              </button>
-            </form>
-          </div>
+      {visibleExpenses.length ===
+      0 ? (
+        showAdd ? null : (
+        <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-5 py-8 text-center">
+          <p className="text-sm font-black text-[var(--text)]">
+            {q
+              ? 'No expenses found'
+              : 'No expenses yet'}
+          </p>
 
-          {visibleExpenses.length === 0 ? (
-            <section className="rounded-3xl border border-neutral-200 bg-white p-6 text-center shadow-sm dark:border-[#343434] dark:bg-[#222222] sm:p-8">
-              <h3 className="font-display text-2xl font-black tracking-tight text-[#222222] dark:text-[#F5F5F5]">
-                No expenses found
-              </h3>
-              <p className="mt-2 text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">
-                Add an expense or change your search.
-              </p>
-            </section>
-          ) : (
-            <>
-              <div className="hidden overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-sm dark:border-[#343434] dark:bg-[#222222] md:block">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead className="border-b border-neutral-200 bg-[#FAFAFC] text-[11px] font-black uppercase tracking-[0.14em] text-[#6B7280] dark:border-[#343434] dark:bg-[#161616] dark:text-[#A3A3A3]">
-                    <tr>
-                      <th className="px-4 py-3">Expense</th>
-                      <th className="px-4 py-3">Category</th>
-                      <th className="px-4 py-3">Paid from</th>
-                      <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3 text-right">Amount</th>
-                    </tr>
-                  </thead>
-
-                  <tbody className="divide-y divide-neutral-100 dark:divide-[#343434]">
-                    {visibleExpenses.map((expense) => (
-                      <tr key={expense.id} className="transition hover:bg-[#FAFAFC] dark:hover:bg-[#161616]">
-                        <td className="px-4 py-5 align-top">
-                          <p className="font-black text-[#222222] dark:text-[#F5F5F5]">{expense.name}</p>
-                          <p className="mt-1 text-xs font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
-                            {expense.notes || 'No notes'}
-                          </p>
-                        </td>
-
-                        <td className="px-4 py-5 align-top font-black text-[#222222] dark:text-[#F5F5F5]">
-                          {expense.category}
-                        </td>
-
-                        <td className="px-4 py-5 align-top font-black text-[#222222] dark:text-[#F5F5F5]">
-                          {paymentName(expense.paymentMethod)}
-                        </td>
-
-                        <td className="px-4 py-5 align-top font-black text-[#222222] dark:text-[#F5F5F5]">
-                          {expense.expenseDate.toLocaleDateString()}
-                        </td>
-
-                        <td className="px-4 py-5 text-right align-top font-black text-[#E85D5D]">
-                          {money(expense.amount)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          <p className="mt-1 text-sm font-semibold text-[var(--muted)]">
+            {q
+              ? 'Try another expense name or category.'
+              : 'Recorded shop expenses will appear here.'}
+          </p>
+        </section>
+        )
+      ) : (
+        <>
+          <section className="hidden overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] md:block">
+            <div className="grid grid-cols-[1.5fr_1fr_1fr_auto] gap-4 border-b border-[var(--border)] px-5 py-3 text-[10px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
+              <div>
+                Expense
               </div>
 
-              <div className="space-y-3 md:hidden">
-                {visibleExpenses.map((expense) => (
-                  <article
-                    key={expense.id}
-                    className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222]"
+              <div>
+                Paid from
+              </div>
+
+              <div>
+                Date
+              </div>
+
+              <div className="text-right">
+                Amount
+              </div>
+            </div>
+
+            <div className="divide-y divide-[var(--border)]">
+              {visibleExpenses.map(
+                (
+                  expense,
+                ) => (
+                  <div
+                    key={
+                      expense.id
+                    }
+                    className="grid grid-cols-[1.5fr_1fr_1fr_auto] items-center gap-4 px-5 py-4"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="break-words font-black text-[#222222] dark:text-[#F5F5F5]">
-                          {expense.name}
-                        </p>
-                        <p className="mt-1 text-xs font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
-                          {expense.category} / {paymentName(expense.paymentMethod)}
-                        </p>
-                      </div>
+                    <div className="min-w-0">
+                      <Link
+                        href={`/expenses/${expense.id}`}
+                        className="block truncate text-sm font-black text-[var(--text)] transition hover:text-[var(--primary)]"
+                      >
+                        {expense.name}
+                      </Link>
 
-                      <span className="shrink-0 rounded-xl border border-[#E85D5D]/30 bg-[#E85D5D]/10 px-2 py-1 text-xs font-black text-[#E85D5D]">
-                        {money(expense.amount)}
-                      </span>
+                      <p className="mt-1 truncate text-xs font-semibold text-[var(--muted)]">
+                        {
+                          expense.category
+                        }
+                        {expense.notes
+                          ? ` / ${expense.notes}`
+                          : ''}
+                      </p>
                     </div>
 
-                    <p className="mt-3 text-xs font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
-                      {expense.expenseDate.toLocaleDateString()}
+                    <p className="text-sm font-black text-[var(--text)]">
+                      {paymentName(
+                        expense.paymentMethod,
+                      )}
                     </p>
 
-                    {expense.notes ? (
-                      <p className="mt-2 text-xs font-semibold leading-5 text-[#6B7280] dark:text-[#A3A3A3]">
-                        {expense.notes}
+                    <p className="text-sm font-semibold text-[var(--muted)]">
+                      {niceDate(
+                        expense.expenseDate,
+                      )}
+                    </p>
+
+                    <p className="text-right text-sm font-black text-[var(--text)]">
+                      {money(
+                        expense.amount,
+                      )}
+                    </p>
+                  </div>
+                ),
+              )}
+            </div>
+          </section>
+
+          <section className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] md:hidden">
+            {visibleExpenses.map(
+              (
+                expense,
+              ) => (
+                <article
+                  key={
+                    expense.id
+                  }
+                  className="p-4"
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <Link
+                        href={`/expenses/${expense.id}`}
+                        className="block truncate font-black text-[var(--text)] transition hover:text-[var(--primary)]"
+                      >
+                        {expense.name}
+                      </Link>
+
+                      <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+                        {
+                          expense.category
+                        }
+                        {' / '}
+                        {paymentName(
+                          expense.paymentMethod,
+                        )}
                       </p>
-                    ) : null}
-                  </article>
-                ))}
-              </div>
+                    </div>
 
-              <div className="flex flex-col items-center gap-2 rounded-3xl border border-neutral-200 bg-white p-4 text-center shadow-sm dark:border-[#343434] dark:bg-[#222222]">
-                <p className="text-xs font-bold text-[#6B7280] dark:text-[#A3A3A3]">
-                  Showing {visibleExpenses.length} of {expenseList.length}
-                </p>
+                    <p className="shrink-0 text-sm font-black text-[var(--text)]">
+                      {money(
+                        expense.amount,
+                      )}
+                    </p>
+                  </div>
 
-                {hasMore ? (
-                  <Link
-                    href={buildLoadMoreHref(q, take + PAGE_SIZE)}
-                    className="inline-flex h-10 items-center justify-center rounded-2xl border border-neutral-200 bg-white px-5 text-sm font-black text-[#222222] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
-                  >
-                    Load more
-                  </Link>
-                ) : null}
-              </div>
-            </>
-          )}
-        </div>
-      </section>
+                  <p className="mt-3 text-xs font-semibold text-[var(--muted)]">
+                    {niceDate(
+                      expense.expenseDate,
+                    )}
+                  </p>
+
+                  {expense.notes ? (
+                    <p className="mt-2 text-xs font-semibold leading-5 text-[var(--muted)]">
+                      {
+                        expense.notes
+                      }
+                    </p>
+                  ) : null}
+                </article>
+              ),
+            )}
+          </section>
+
+          <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs font-semibold text-[var(--muted)]">
+              Showing{' '}
+              {visibleExpenses.length}
+              {' of '}
+              {roleExpenses.length}
+            </p>
+
+            {hasMore ? (
+              <Link
+                href={buildLoadMoreHref(
+                  q,
+                  take +
+                    PAGE_SIZE,
+                )}
+                className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] px-3 text-xs font-black text-[var(--text)] transition hover:border-[var(--primary)]"
+              >
+                Load more
+              </Link>
+            ) : null}
+          </div>
+        </>
+      )}
     </section>
   );
 }

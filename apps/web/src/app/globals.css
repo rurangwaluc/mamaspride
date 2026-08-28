@@ -95,3 +95,30 @@ button:disabled {
   font-family: var(--font-display);
   letter-spacing: -0.03em;
 }
+
+/* Mama's Pride product form composition */
+.product-form-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.product-form-main,
+.product-form-side {
+  min-width: 0;
+}
+
+@media (min-width: 840px) {
+  .product-form-layout {
+    grid-template-columns:
+      minmax(0, 1.65fr)
+      minmax(300px, 0.75fr);
+    gap: 20px;
+  }
+
+  .product-form-side {
+    position: sticky;
+    top: 20px;
+  }
+}

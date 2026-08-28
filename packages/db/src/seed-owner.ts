@@ -3,15 +3,42 @@ import { eq } from 'drizzle-orm';
 import { businessSettings, users } from './schema.ts';
 import { db, queryClient } from './client.ts';
 
-const ownerEmail = process.env.OWNER_EMAIL || 'owner@mamaspride.local';
-const ownerPassword = process.env.OWNER_PASSWORD || 'Owner@12345';
-const ownerName = process.env.OWNER_NAME || "Jesca MBABAZI";
-const businessName = process.env.BUSINESS_NAME || "Mama's Pride Boutique";
-const businessPhone = process.env.BUSINESS_PHONE || '0798981520';
+function requiredEnv(name: string) {
+  const value = process.env[name]?.trim();
 
-const employeeEmail = process.env.EMPLOYEE_EMAIL;
-const employeePassword = process.env.EMPLOYEE_PASSWORD || 'Employee@12345';
-const employeeName = process.env.EMPLOYEE_NAME || "Beatrice Uwineza";
+  if (!value) {
+    throw new Error(`${name} is required.`);
+  }
+
+  return value;
+}
+
+const ownerEmail = requiredEnv('OWNER_EMAIL');
+const ownerPassword = requiredEnv('OWNER_PASSWORD');
+
+const ownerName =
+  process.env.OWNER_NAME?.trim() ||
+  'Jesca MBABAZI';
+
+const businessName =
+  process.env.BUSINESS_NAME?.trim() ||
+  "Mama's Pride Boutique";
+
+const businessPhone =
+  process.env.BUSINESS_PHONE?.trim() ||
+  '0798981520';
+
+const employeeEmail =
+  process.env.EMPLOYEE_EMAIL?.trim();
+
+const employeePassword =
+  employeeEmail
+    ? requiredEnv('EMPLOYEE_PASSWORD')
+    : null;
+
+const employeeName =
+  process.env.EMPLOYEE_NAME?.trim() ||
+  'Beatrice Uwineza';
 
 async function upsertUser(input: {
   email: string;
@@ -52,7 +79,6 @@ async function upsertUser(input: {
   }
 
   console.log('Email:', email);
-  console.log('Password:', input.password);
 }
 
 async function main() {
@@ -63,7 +89,10 @@ async function main() {
     role: 'OWNER',
   });
 
-  if (employeeEmail) {
+  if (
+    employeeEmail &&
+    employeePassword
+  ) {
     await upsertUser({
       email: employeeEmail,
       password: employeePassword,

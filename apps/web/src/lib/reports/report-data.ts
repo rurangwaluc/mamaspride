@@ -3,7 +3,7 @@ import { db } from '@mamas-pride/db/client';
 import {
   cashDrawerMovements,
   cashDrawers,
-  debtPayments,
+  salePayments,
   expenses,
   products,
   saleItems,
@@ -137,10 +137,18 @@ export async function getReport(reportDate: string, rangeValue: string | undefin
   const range = cleanReportRange(rangeValue);
   const period = getReportPeriod(selectedDate, range);
 
-  const [saleList, expenseList, debtPaymentList, productList, openDrawerList] = await Promise.all([
+  const [saleList, expenseList, paymentList, productList, openDrawerList] = await Promise.all([
     db.select().from(sales),
     db.select().from(expenses),
-    db.select().from(debtPayments),
+    db
+      .select()
+      .from(salePayments)
+      .where(
+        eq(
+          salePayments.isActive,
+          true,
+        ),
+      ),
     db.select().from(products).where(eq(products.status, 'ACTIVE')),
     db
       .select()
@@ -173,28 +181,96 @@ export async function getReport(reportDate: string, rangeValue: string | undefin
     isInsidePeriod(expense.expenseDate, period.start, period.end),
   );
 
-  const filteredDebtPayments = debtPaymentList.filter((payment) =>
-    isInsidePeriod(payment.paidAt, period.start, period.end),
-  );
+  const filteredPayments =
+    paymentList.filter(
+      (payment) =>
+        isInsidePeriod(
+          payment.paidAt,
+          period.start,
+          period.end,
+        ),
+    );
 
-  const filteredSaleIds = filteredSales.map((sale) => sale.id);
-  const itemList = allItemList.filter((item) => filteredSaleIds.includes(item.saleId));
+  const filteredSaleIds =
+    filteredSales.map(
+      (sale) =>
+        sale.id,
+    );
 
-  const debtPaidBySaleId = debtPaymentList.reduce<Map<string, number>>((map, payment) => {
-    map.set(payment.saleId, (map.get(payment.saleId) || 0) + Number(payment.amount));
-    return map;
-  }, new Map());
+  const itemList =
+    allItemList.filter(
+      (item) =>
+        filteredSaleIds.includes(
+          item.saleId,
+        ),
+    );
 
-  const salesTotal = filteredSales.reduce((sum, sale) => sum + Number(sale.totalAmount), 0);
+  const salesTotal =
+    filteredSales.reduce(
+      (sum, sale) =>
+        sum +
+        Number(
+          sale.totalAmount,
+        ),
+      0,
+    );
 
-  const salePayments = filteredSales.reduce((sum, sale) => {
-    const laterDebtPayments = debtPaidBySaleId.get(sale.id) || 0;
-    const firstPayment = Math.max(0, Number(sale.paidAmount) - laterDebtPayments);
-    return sum + firstPayment;
-  }, 0);
+  /*
+   * These two values preserve the existing report
+   * meaning: money actually APPLIED to sales.
+   */
+  const salePaymentsTotal =
+    filteredPayments
+      .filter(
+        (payment) =>
+          payment.paymentType ===
+          'AT_SALE',
+      )
+      .reduce(
+        (sum, payment) =>
+          sum +
+          Number(
+            payment.appliedAmount,
+          ),
+        0,
+      );
 
-  const debtPaid = filteredDebtPayments.reduce((sum, payment) => sum + Number(payment.amount), 0);
-  const moneyReceived = salePayments + debtPaid;
+  const debtPaid =
+    filteredPayments
+      .filter(
+        (payment) =>
+          payment.paymentType ===
+          'LATER_PAYMENT',
+      )
+      .reduce(
+        (sum, payment) =>
+          sum +
+          Number(
+            payment.appliedAmount,
+          ),
+        0,
+      );
+
+  /*
+   * Money received is actual customer money retained:
+   * gross received minus money returned/refunded.
+   *
+   * By the ledger constraint this equals:
+   * applied to sale + extra intentionally kept.
+   */
+  const moneyReceived =
+    filteredPayments.reduce(
+      (sum, payment) =>
+        sum +
+        Number(
+          payment.receivedAmount,
+        ) -
+        Number(
+          payment.returnedAmount,
+        ),
+      0,
+    );
+
   const creditGiven = filteredSales.reduce((sum, sale) => sum + Number(sale.balanceAmount), 0);
   const expensesTotal = filteredExpenses.reduce((sum, expense) => sum + Number(expense.amount), 0);
 
@@ -231,25 +307,87 @@ export async function getReport(reportDate: string, rangeValue: string | undefin
     .sort((a, b) => b.total - a.total)
     .slice(0, 10);
 
-  const paymentRows = ['CASH', 'MOBILE_MONEY', 'BANK', 'CARD'].map((method) => {
-    const saleMoney = filteredSales
-      .filter((sale) => sale.paymentMethod === method)
-      .reduce((sum, sale) => {
-        const laterDebtPayments = debtPaidBySaleId.get(sale.id) || 0;
-        const firstPayment = Math.max(0, Number(sale.paidAmount) - laterDebtPayments);
-        return sum + firstPayment;
-      }, 0);
+  function paymentMethodNet(
+    payment:
+      typeof salePayments.$inferSelect,
+    method: string,
+  ) {
+    let total = 0;
 
-    const debtMoney = filteredDebtPayments
-      .filter((payment) => payment.paymentMethod === method)
-      .reduce((sum, payment) => sum + Number(payment.amount), 0);
+    if (
+      payment.paymentMethod ===
+      method
+    ) {
+      total +=
+        Number(
+          payment.receivedAmount,
+        );
+    }
+
+    if (
+      payment.returnMethod ===
+      method
+    ) {
+      total -=
+        Number(
+          payment.returnedAmount,
+        );
+    }
+
+    return total;
+  }
+
+  const paymentRows = [
+    'CASH',
+    'MOBILE_MONEY',
+    'BANK',
+    'CARD',
+  ].map((method) => {
+    const saleMoney =
+      filteredPayments
+        .filter(
+          (payment) =>
+            payment.paymentType ===
+            'AT_SALE',
+        )
+        .reduce(
+          (sum, payment) =>
+            sum +
+            paymentMethodNet(
+              payment,
+              method,
+            ),
+          0,
+        );
+
+    const debtMoney =
+      filteredPayments
+        .filter(
+          (payment) =>
+            payment.paymentType ===
+            'LATER_PAYMENT',
+        )
+        .reduce(
+          (sum, payment) =>
+            sum +
+            paymentMethodNet(
+              payment,
+              method,
+            ),
+          0,
+        );
 
     return {
       method,
-      name: paymentName(method),
+      name:
+        paymentName(
+          method,
+        ),
       saleMoney,
       debtMoney,
-      total: saleMoney + debtMoney,
+      total:
+        saleMoney +
+        debtMoney,
     };
   });
 
@@ -291,7 +429,8 @@ export async function getReport(reportDate: string, rangeValue: string | undefin
     summary: {
       salesTotal,
       moneyReceived,
-      salePayments,
+      salePayments:
+        salePaymentsTotal,
       debtPaid,
       creditGiven,
       expensesTotal,

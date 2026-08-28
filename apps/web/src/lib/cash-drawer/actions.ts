@@ -1,6 +1,6 @@
 'use server';
 
-import { and, desc, eq, gte, lt } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { db } from '@mamas-pride/db/client';
@@ -19,26 +19,12 @@ import {
   closeCashDrawerSchema,
   openCashDrawerSchema,
 } from '@mamas-pride/validators/cash-drawer';
-import { requireOwner } from '@/lib/auth/session';
+import { requireOwner, requireUser } from '@/lib/auth/session';
 import { getDifferenceType, getExpectedDrawerCash, toMoney } from './calculations';
 
 function cleanOptional(value: string | undefined) {
   const cleaned = value?.trim();
   return cleaned ? cleaned : null;
-}
-
-const KIGALI_TIME_OFFSET_MS = 2 * 60 * 60 * 1000;
-
-function getKigaliDayRange(date = new Date()) {
-  const kigaliTime = new Date(date.getTime() + KIGALI_TIME_OFFSET_MS);
-  const startOfKigaliDayUtc =
-    Date.UTC(kigaliTime.getUTCFullYear(), kigaliTime.getUTCMonth(), kigaliTime.getUTCDate()) -
-    KIGALI_TIME_OFFSET_MS;
-
-  return {
-    start: new Date(startOfKigaliDayUtc),
-    end: new Date(startOfKigaliDayUtc + 24 * 60 * 60 * 1000),
-  };
 }
 
 async function getOpenDrawer() {
@@ -59,7 +45,7 @@ async function getOpenDrawerOrRedirect() {
 }
 
 export async function openCashDrawerAction(formData: FormData) {
-  const user = await requireOwner();
+  const user = await requireUser();
 
   const parsed = openCashDrawerSchema.safeParse({
     openingCash: formData.get('openingCash') || '0',
@@ -83,22 +69,71 @@ export async function openCashDrawerAction(formData: FormData) {
     redirect('/money?error=A cash drawer is already open.');
   }
 
-  const openingNote = cleanOptional(parsed.data.openingNote);
-  const today = getKigaliDayRange();
+  const openingNote = cleanOptional(
+    parsed.data.openingNote,
+  );
 
-  const closedToday = await db.query.cashDrawers.findFirst({
-    where: and(
-      eq(cashDrawers.status, 'CLOSED'),
-      gte(cashDrawers.closedAt, today.start),
-      lt(cashDrawers.closedAt, today.end),
-    ),
-    orderBy: desc(cashDrawers.closedAt),
-  });
+  /*
+   * Opening cash must reconcile with the amount
+   * physically counted at the previous close.
+   *
+   * First drawer:
+   * expected opening cash = 0.
+   *
+   * Later drawers:
+   * expected opening cash = previous counted cash.
+   */
+  const previousDrawer =
+    await db.query.cashDrawers.findFirst({
+      where: eq(
+        cashDrawers.status,
+        'CLOSED',
+      ),
+      orderBy: desc(
+        cashDrawers.closedAt,
+      ),
+    });
 
-  if (closedToday && !openingNote) {
+  const expectedOpeningCash =
+    previousDrawer
+      ? Number(
+          previousDrawer.countedCash,
+        )
+      : 0;
+
+  const openingDifference =
+    openingCash -
+    expectedOpeningCash;
+
+  const openingDifferenceType =
+    getDifferenceType(
+      openingDifference,
+    );
+
+  if (
+    openingDifferenceType !==
+      'NONE' &&
+    !openingNote
+  ) {
+    const message =
+      previousDrawer
+        ? openingDifferenceType ===
+            'EXTRA'
+          ? `Opening cash is RWF ${Math.abs(
+              openingDifference,
+            ).toLocaleString(
+              'en-US',
+            )} more than the previous closing count. Explain why.`
+          : `Opening cash is RWF ${Math.abs(
+              openingDifference,
+            ).toLocaleString(
+              'en-US',
+            )} less than the previous closing count. Explain why.`
+        : 'Explain where the starting cash came from.';
+
     redirect(
       `/money?error=${encodeURIComponent(
-        'Add an opening note when reopening the drawer after it was already closed today.',
+        message,
       )}`,
     );
   }
@@ -288,7 +323,7 @@ export async function depositDrawerCashAction(formData: FormData) {
 }
 
 export async function recordDrawerCashExpenseAction(formData: FormData) {
-  const user = await requireOwner();
+  const user = await requireUser();
 
   const parsed = cashDrawerExpenseSchema.safeParse({
     name: formData.get('name') || undefined,
@@ -328,10 +363,20 @@ export async function recordDrawerCashExpenseAction(formData: FormData) {
     const [expense] = await tx
       .insert(expenses)
       .values({
-        name: parsed.data.name,
-        category: parsed.data.category,
-        amount: parsed.data.amount,
-        paymentMethod: 'CASH',
+        recordedByUserId:
+          user.id,
+
+        name:
+          parsed.data.name,
+
+        category:
+          parsed.data.category,
+
+        amount:
+          parsed.data.amount,
+
+        paymentMethod:
+          'CASH',
         notes: parsed.data.notes,
       })
       .returning({ id: expenses.id });
@@ -355,7 +400,7 @@ export async function recordDrawerCashExpenseAction(formData: FormData) {
 }
 
 export async function closeCashDrawerAction(formData: FormData) {
-  const user = await requireOwner();
+  const user = await requireUser();
 
   const parsed = closeCashDrawerSchema.safeParse({
     countedCash: formData.get('countedCash') || '0',

@@ -1,305 +1,580 @@
 import Link from 'next/link';
-import { and, desc, eq, ilike, or } from 'drizzle-orm';
-import { Search, Users } from 'lucide-react';
-import { db } from '@mamas-pride/db/client';
-import { customers, sales } from '@mamas-pride/db/schema';
-import { requireUser } from '@/lib/auth/session';
+import {
+  and,
+  desc,
+  eq,
+  ilike,
+  or,
+  sql,
+} from 'drizzle-orm';
+import {
+  Search,
+} from 'lucide-react';
+
+import {
+  db,
+} from '@mamas-pride/db/client';
+import {
+  customers,
+  sales,
+} from '@mamas-pride/db/schema';
+
+import {
+  requireUser,
+} from '@/lib/auth/session';
+
 
 type CustomersPageProps = {
-  searchParams?: Promise<{
-    q?: string;
-    take?: string;
-  }>;
+  searchParams?:
+    Promise<{
+      q?: string;
+      page?: string;
+    }>;
 };
 
-const PAGE_SIZE = 10;
 
-function money(value: number) {
-  return `RWF ${value.toLocaleString('en-US')}`;
+const DESKTOP_PAGE_SIZE = 10;
+
+
+function money(
+  value:
+    | string
+    | number,
+) {
+  return `RWF ${Number(
+    value || 0,
+  ).toLocaleString(
+    'en-US',
+  )}`;
 }
 
-function niceDate(value: Date | null) {
+
+function niceDate(
+  value:
+    | Date
+    | string
+    | null,
+) {
   if (!value) {
-    return 'No sale yet';
+    return 'No purchase yet';
   }
 
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(value);
+  const date =
+    value instanceof Date
+      ? value
+      : new Date(
+          value,
+        );
+
+  if (
+    Number.isNaN(
+      date.getTime(),
+    )
+  ) {
+    return 'No purchase yet';
+  }
+
+  return new Intl.DateTimeFormat(
+    'en-US',
+    {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    },
+  ).format(
+    date,
+  );
 }
 
-function buildLoadMoreHref(q: string, nextTake: number) {
-  const params = new URLSearchParams();
+
+function pageHref(
+  q: string,
+  page: number,
+) {
+  const params =
+    new URLSearchParams();
 
   if (q) {
-    params.set('q', q);
+    params.set(
+      'q',
+      q,
+    );
   }
 
-  params.set('take', String(nextTake));
+  if (page > 1) {
+    params.set(
+      'page',
+      String(
+        page,
+      ),
+    );
+  }
 
-  return `/customers?${params.toString()}`;
+  const query =
+    params.toString();
+
+  return query
+    ? `/customers?${query}`
+    : '/customers';
 }
 
-export default async function CustomersPage({ searchParams }: CustomersPageProps) {
+
+export default async function CustomersPage({
+  searchParams,
+}: CustomersPageProps) {
   await requireUser();
 
-  const params = await searchParams;
-  const q = params?.q?.trim() || '';
-  const take = Math.max(PAGE_SIZE, Number(params?.take || PAGE_SIZE));
+  const params =
+    await searchParams;
 
-  const customerList = await db
-    .select()
-    .from(customers)
-    .where(
-      and(
-        eq(customers.status, 'ACTIVE'),
-        q
-          ? or(
-              ilike(customers.name, `%${q}%`),
-              ilike(customers.phone, `%${q}%`),
-            )
-          : undefined,
+  const q =
+    params?.q?.trim() ||
+    '';
+
+  const page =
+    Math.max(
+      1,
+      Number(
+        params?.page ||
+        1,
+      ) || 1,
+    );
+
+  const offset =
+    (
+      page -
+      1
+    ) *
+    DESKTOP_PAGE_SIZE;
+
+  const searchCondition =
+    q
+      ? or(
+          ilike(
+            customers.name,
+            `%${q}%`,
+          ),
+          ilike(
+            customers.phone,
+            `%${q}%`,
+          ),
+        )
+      : undefined;
+
+  const whereCondition =
+    and(
+      eq(
+        customers.status,
+        'ACTIVE',
       ),
-    )
-    .orderBy(desc(customers.createdAt));
+      searchCondition,
+    );
 
-  const saleList = await db.select().from(sales).orderBy(desc(sales.saleDate));
+  const [
+    customerRows,
+    countResult,
+  ] =
+    await Promise.all([
+      db
+        .select({
+          id:
+            customers.id,
 
-  const customerRows = customerList.map((customer) => {
-    const customerSales = saleList.filter((sale) => sale.customerId === customer.id);
-    const totalBought = customerSales.reduce((sum, sale) => sum + Number(sale.totalAmount), 0);
-    const totalPaid = customerSales.reduce((sum, sale) => sum + Number(sale.paidAmount), 0);
-    const unpaidBalance = customerSales.reduce((sum, sale) => sum + Number(sale.balanceAmount), 0);
-    const lastSale = customerSales[0]?.saleDate || null;
+          name:
+            customers.name,
 
-    return {
-      customer,
-      salesCount: customerSales.length,
-      totalBought,
-      totalPaid,
-      unpaidBalance,
-      lastSale,
-    };
-  });
+          phone:
+            customers.phone,
 
-  const visibleRows = customerRows.slice(0, take);
-  const hasMore = customerRows.length > visibleRows.length;
+          salesCount:
+            sql<number>`
+              count(${sales.id})
+            `,
 
-  const totalCustomers = customerRows.length;
-  const customersWithDebt = customerRows.filter((row) => row.unpaidBalance > 0).length;
-  const totalUnpaid = customerRows.reduce((sum, row) => sum + row.unpaidBalance, 0);
-  const totalBought = customerRows.reduce((sum, row) => sum + row.totalBought, 0);
+          unpaidBalance:
+            sql<string>`
+              coalesce(
+                sum(${sales.balanceAmount}),
+                0
+              )
+            `,
 
-  const summary = [
-    { label: 'Customers', value: totalCustomers, helper: 'Saved customer files' },
-    { label: 'Total bought', value: money(totalBought), helper: 'All customer sales' },
-    { label: 'Unpaid balance', value: money(totalUnpaid), helper: 'Money still owed' },
-    { label: 'With debt', value: customersWithDebt, helper: 'Need follow up' },
-  ];
+          lastSale:
+            sql<Date | null>`
+              max(${sales.saleDate})
+            `,
+        })
+        .from(customers)
+        .leftJoin(
+          sales,
+          eq(
+            sales.customerId,
+            customers.id,
+          ),
+        )
+        .where(
+          whereCondition,
+        )
+        .groupBy(
+          customers.id,
+          customers.name,
+          customers.phone,
+        )
+        .orderBy(
+          desc(
+            sql`
+              max(${sales.saleDate})
+            `,
+          ),
+          desc(
+            customers.createdAt,
+          ),
+        )
+        .limit(
+          DESKTOP_PAGE_SIZE,
+        )
+        .offset(
+          offset,
+        ),
+
+      db
+        .select({
+          count:
+            sql<number>`
+              count(*)
+            `,
+        })
+        .from(customers)
+        .where(
+          whereCondition,
+        ),
+    ]);
+
+  const totalCustomers =
+    Number(
+      countResult[0]
+        ?.count ||
+      0,
+    );
+
+  const totalPages =
+    Math.max(
+      1,
+      Math.ceil(
+        totalCustomers /
+        DESKTOP_PAGE_SIZE,
+      ),
+    );
+
+  const currentPage =
+    Math.min(
+      page,
+      totalPages,
+    );
+
+  const showingStart =
+    customerRows.length >
+    0
+      ? offset + 1
+      : 0;
+
+  const showingEnd =
+    offset +
+    customerRows.length;
 
   return (
-    <section className="space-y-5">
-      <div className="overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-sm dark:border-[#343434] dark:bg-[#222222]">
-        <div className="p-4 sm:p-5">
-          <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[var(--primary)]">
-            Customer book
-          </p>
-          <h2 className="mt-2 font-display text-3xl font-black tracking-tight text-[#222222] dark:text-[#F5F5F5] sm:text-4xl">
-            Customers
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">
-            See saved customers, what they bought, what they paid, and who still owes money.
-          </p>
+    <section className="space-y-4">
+      <header className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-5 py-4">
+        <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[var(--primary)]">
+          Customers
+        </p>
+
+        <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="font-display text-2xl font-black tracking-tight text-[var(--text)]">
+              Customers
+            </h2>
+
+            <p className="mt-1 text-sm font-semibold text-[var(--muted)]">
+              Find customers and see who still owes money.
+            </p>
+          </div>
+
+          {totalCustomers > 0 ? (
+            <p className="text-xs font-black text-[var(--muted)]">
+              {totalCustomers}{' '}
+              {totalCustomers ===
+              1
+                ? 'customer'
+                : 'customers'}
+            </p>
+          ) : null}
+        </div>
+      </header>
+
+      <form className="flex gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+
+          <input
+            name="q"
+            defaultValue={
+              q
+            }
+            placeholder="Search customer name or phone"
+            className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] pl-10 pr-3 text-sm font-semibold text-[var(--text)] outline-none transition placeholder:text-[var(--muted)] focus:border-[var(--primary)]"
+          />
         </div>
 
-        <div className="grid grid-cols-2 gap-3 border-t border-neutral-100 p-4 dark:border-[#343434] sm:p-5 lg:grid-cols-4">
-          {summary.map((item) => (
-            <article
-              key={item.label}
-              className="rounded-2xl border border-neutral-200 bg-[#FAFAFC] p-3 dark:border-[#343434] dark:bg-[#161616]"
-            >
-              <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[#6B7280] dark:text-[#A3A3A3]">
-                {item.label}
-              </p>
-              <p className="mt-2 break-words text-lg font-black tracking-tight text-[#222222] dark:text-[#F5F5F5] sm:text-xl">
-                {item.value}
-              </p>
-              <p className="mt-1 text-xs font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
-                {item.helper}
-              </p>
-            </article>
-          ))}
-        </div>
-      </div>
+        <button
+          type="submit"
+          className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-sm font-black text-[var(--text)] transition hover:border-[var(--primary)]"
+        >
+          Search
+        </button>
+      </form>
 
-      <div className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222]">
-        <form className="grid gap-2 sm:grid-cols-[1fr_auto]">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280] dark:text-[#A3A3A3]" />
-            <input
-              name="q"
-              defaultValue={q}
-              placeholder="Search customer name or phone"
-              className="h-12 w-full rounded-2xl border border-neutral-200 bg-white pl-11 pr-3 text-sm font-semibold text-[#222222] outline-none transition placeholder:text-[#A3A3A3] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
-            />
-          </div>
-          <button className="h-12 rounded-2xl border border-neutral-200 bg-white px-5 text-sm font-black text-[#222222] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]">
-            Search
-          </button>
-        </form>
-      </div>
+      {customerRows.length ===
+      0 ? (
+        <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-5 py-8 text-center">
+          <p className="text-sm font-black text-[var(--text)]">
+            {q
+              ? 'No customers found'
+              : 'No customers yet'}
+          </p>
 
-      {visibleRows.length === 0 ? (
-        <section className="rounded-3xl border border-neutral-200 bg-white p-6 text-center shadow-sm dark:border-[#343434] dark:bg-[#222222] sm:p-8">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-neutral-200 bg-[#FAFAFC] text-[#6B7280] dark:border-[#343434] dark:bg-[#161616] dark:text-[#A3A3A3]">
-            <Users className="h-5 w-5" />
-          </div>
-          <h3 className="mt-4 font-display text-2xl font-black tracking-tight text-[#222222] dark:text-[#F5F5F5]">
-            No customers found
-          </h3>
-          <p className="mx-auto mt-2 max-w-md text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">
-            New customers are saved when you choose “New customer” while making a sale.
+          <p className="mt-1 text-sm font-semibold text-[var(--muted)]">
+            {q
+              ? 'Try another name or phone number.'
+              : 'Customers are saved when they are added during a sale.'}
           </p>
         </section>
       ) : (
         <>
-          <div className="hidden overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-sm dark:border-[#343434] dark:bg-[#222222] lg:block">
-            <div className="grid grid-cols-[1.2fr_0.9fr_0.9fr_0.9fr_0.9fr] border-b border-neutral-200 bg-[#FAFAFC] px-4 py-3 text-[11px] font-black uppercase tracking-[0.14em] text-[#6B7280] dark:border-[#343434] dark:bg-[#161616] dark:text-[#A3A3A3]">
-              <div>Customer</div>
-              <div>Bought</div>
-              <div>Paid</div>
-              <div>Unpaid</div>
-              <div>Last sale</div>
+          <section className="hidden overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] lg:block">
+            <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-4 border-b border-[var(--border)] px-5 py-3 text-[10px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
+              <div>
+                Customer
+              </div>
+
+              <div>
+                Last purchase
+              </div>
+
+              <div>
+                Status
+              </div>
             </div>
 
-            <div className="divide-y divide-neutral-100 dark:divide-[#343434]">
-              {visibleRows.map((row) => (
-                <Link
-                  key={row.customer.id}
-                  href={`/customers/${row.customer.id}`}
-                  className="grid cursor-pointer grid-cols-[1.2fr_0.9fr_0.9fr_0.9fr_0.9fr] px-4 py-4 text-sm transition hover:bg-[var(--primary-soft)] dark:hover:bg-[#161616]"
-                >
-                  <div className="min-w-0 pr-3">
-                    <p className="break-words font-black text-[#222222] dark:text-[#F5F5F5]">
-                      {row.customer.name}
-                    </p>
-                    <p className="mt-1 text-xs font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
-                      {row.customer.phone || 'No phone'}
-                    </p>
-                  </div>
+            <div className="divide-y divide-[var(--border)]">
+              {customerRows.map(
+                (
+                  customer,
+                ) => {
+                  const unpaid =
+                    Number(
+                      customer
+                        .unpaidBalance,
+                    );
 
-                  <div className="pr-3">
-                    <p className="font-black text-[#222222] dark:text-[#F5F5F5]">
-                      {money(row.totalBought)}
-                    </p>
-                    <p className="mt-1 text-xs font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
-                      {row.salesCount} sale{row.salesCount === 1 ? '' : 's'}
-                    </p>
-                  </div>
+                  const salesCount =
+                    Number(
+                      customer
+                        .salesCount,
+                    );
 
-                  <div className="pr-3 font-black text-[#5F8A63] dark:text-[#79C27D]">
-                    {money(row.totalPaid)}
-                  </div>
-
-                  <div
-                    className={
-                      row.unpaidBalance > 0
-                        ? 'pr-3 font-black text-[#F2A71B]'
-                        : 'pr-3 font-black text-[#5F8A63] dark:text-[#79C27D]'
-                    }
-                  >
-                    {money(row.unpaidBalance)}
-                  </div>
-
-                  <div className="font-black text-[#222222] dark:text-[#F5F5F5]">
-                    {niceDate(row.lastSale)}
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-3 lg:hidden">
-            {visibleRows.map((row) => (
-              <Link
-                key={row.customer.id}
-                href={`/customers/${row.customer.id}`}
-                className="block rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm transition hover:border-[var(--primary)] dark:border-[#343434] dark:bg-[#222222]"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="break-words font-black text-[#222222] dark:text-[#F5F5F5]">
-                      {row.customer.name}
-                    </p>
-                    <p className="mt-1 text-xs font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
-                      {row.customer.phone || 'No phone'} / {niceDate(row.lastSale)}
-                    </p>
-                  </div>
-
-                  <span
-                    className={
-                      row.unpaidBalance > 0
-                        ? 'shrink-0 rounded-full border border-[#F2C94C]/50 bg-[#F2C94C]/10 px-3 py-1 text-xs font-black text-[#8a6413] dark:text-[#FFD45A]'
-                        : 'shrink-0 rounded-full border border-[#5F8A63]/30 bg-[#5F8A63]/10 px-3 py-1 text-xs font-black text-[#5F8A63] dark:text-[#79C27D]'
-                    }
-                  >
-                    {row.unpaidBalance > 0 ? 'Has debt' : 'Clear'}
-                  </span>
-                </div>
-
-                <div className="mt-4 grid grid-cols-3 gap-2">
-                  <div className="rounded-2xl border border-neutral-200 bg-[#FAFAFC] p-3 dark:border-[#343434] dark:bg-[#161616]">
-                    <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[#6B7280]">
-                      Bought
-                    </p>
-                    <p className="mt-1 text-xs font-black text-[#222222] dark:text-[#F5F5F5]">
-                      {money(row.totalBought)}
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl border border-neutral-200 bg-[#FAFAFC] p-3 dark:border-[#343434] dark:bg-[#161616]">
-                    <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[#6B7280]">
-                      Paid
-                    </p>
-                    <p className="mt-1 text-xs font-black text-[#5F8A63] dark:text-[#79C27D]">
-                      {money(row.totalPaid)}
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl border border-neutral-200 bg-[#FAFAFC] p-3 dark:border-[#343434] dark:bg-[#161616]">
-                    <p className="text-[10px] font-black uppercase tracking-[0.12em] text-[#6B7280]">
-                      Unpaid
-                    </p>
-                    <p
-                      className={
-                        row.unpaidBalance > 0
-                          ? 'mt-1 text-xs font-black text-[#F2A71B]'
-                          : 'mt-1 text-xs font-black text-[#5F8A63] dark:text-[#79C27D]'
+                  return (
+                    <Link
+                      key={
+                        customer.id
                       }
+                      href={`/customers/${customer.id}`}
+                      className="grid grid-cols-[1.4fr_1fr_1fr] items-center gap-4 px-5 py-4 transition hover:bg-[var(--primary-soft)]"
                     >
-                      {money(row.unpaidBalance)}
-                    </p>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-black text-[var(--text)]">
+                          {
+                            customer.name
+                          }
+                        </p>
 
-          <div className="flex flex-col items-center gap-2 rounded-3xl border border-neutral-200 bg-white p-4 text-center shadow-sm dark:border-[#343434] dark:bg-[#222222]">
-            <p className="text-xs font-bold text-[#6B7280] dark:text-[#A3A3A3]">
-              Showing {visibleRows.length} of {customerRows.length}
+                        {customer.phone ? (
+                          <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+                            {
+                              customer.phone
+                            }
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div>
+                        <p className="text-sm font-black text-[var(--text)]">
+                          {niceDate(
+                            customer
+                              .lastSale,
+                          )}
+                        </p>
+
+                        {salesCount >
+                        0 ? (
+                          <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+                            {salesCount}{' '}
+                            {salesCount ===
+                            1
+                              ? 'sale'
+                              : 'sales'}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div>
+                        {unpaid >
+                        0 ? (
+                          <>
+                            <p className="text-sm font-black text-[#F2A71B]">
+                              Owes{' '}
+                              {money(
+                                unpaid,
+                              )}
+                            </p>
+
+                            <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+                              Needs follow up
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-sm font-black text-[#5F8A63] dark:text-[#79C27D]">
+                            Clear
+                          </p>
+                        )}
+                      </div>
+                    </Link>
+                  );
+                },
+              )}
+            </div>
+          </section>
+
+          <section className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] lg:hidden">
+            {customerRows.map(
+              (
+                customer,
+              ) => {
+                const unpaid =
+                  Number(
+                    customer
+                      .unpaidBalance,
+                  );
+
+                const salesCount =
+                  Number(
+                    customer
+                      .salesCount,
+                  );
+
+                return (
+                  <Link
+                    key={
+                      customer.id
+                    }
+                    href={`/customers/${customer.id}`}
+                    className="block p-4 transition hover:bg-[var(--primary-soft)]"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="truncate font-black text-[var(--text)]">
+                          {
+                            customer.name
+                          }
+                        </p>
+
+                        {customer.phone ? (
+                          <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+                            {
+                              customer.phone
+                            }
+                          </p>
+                        ) : null}
+                      </div>
+
+                      {unpaid >
+                      0 ? (
+                        <p className="shrink-0 text-xs font-black text-[#F2A71B]">
+                          Owes{' '}
+                          {money(
+                            unpaid,
+                          )}
+                        </p>
+                      ) : (
+                        <p className="shrink-0 text-xs font-black text-[#5F8A63] dark:text-[#79C27D]">
+                          Clear
+                        </p>
+                      )}
+                    </div>
+
+                    <p className="mt-3 text-xs font-semibold text-[var(--muted)]">
+                      {niceDate(
+                        customer
+                          .lastSale,
+                      )}
+                      {salesCount >
+                      0
+                        ? ` / ${salesCount} ${
+                            salesCount ===
+                            1
+                              ? 'sale'
+                              : 'sales'
+                          }`
+                        : ''}
+                    </p>
+                  </Link>
+                );
+              },
+            )}
+          </section>
+
+          <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs font-semibold text-[var(--muted)]">
+              Showing{' '}
+              {showingStart}
+              {'–'}
+              {showingEnd}
+              {' of '}
+              {totalCustomers}
             </p>
 
-            {hasMore ? (
-              <Link
-                href={buildLoadMoreHref(q, take + PAGE_SIZE)}
-                className="inline-flex h-11 items-center justify-center rounded-2xl border border-neutral-200 bg-white px-5 text-sm font-black text-[#222222] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
-              >
-                Load more
-              </Link>
+            {totalPages >
+            1 ? (
+              <div className="flex gap-2">
+                {currentPage >
+                1 ? (
+                  <Link
+                    href={pageHref(
+                      q,
+                      currentPage -
+                        1,
+                    )}
+                    className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] px-3 text-xs font-black text-[var(--text)]"
+                  >
+                    Previous
+                  </Link>
+                ) : null}
+
+                {currentPage <
+                totalPages ? (
+                  <Link
+                    href={pageHref(
+                      q,
+                      currentPage +
+                        1,
+                    )}
+                    className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] px-3 text-xs font-black text-[var(--text)]"
+                  >
+                    Next
+                  </Link>
+                ) : null}
+              </div>
             ) : null}
           </div>
         </>

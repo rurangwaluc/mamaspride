@@ -1,49 +1,45 @@
 'use client';
 
 import { Moon, Sun } from 'lucide-react';
-import { useEffect, useState } from 'react';
 
-type Theme = 'light' | 'dark';
+function toggleTheme() {
+  const root = document.documentElement;
+  const nextTheme = root.classList.contains('dark')
+    ? 'light'
+    : 'dark';
 
-function getInitialTheme(): Theme {
-  if (typeof window === 'undefined') {
-    return 'dark';
-  }
+  root.classList.toggle(
+    'dark',
+    nextTheme === 'dark',
+  );
 
-  const stored = window.localStorage.getItem('theme');
+  root.dataset.theme = nextTheme;
+  root.style.colorScheme = nextTheme;
 
-  if (stored === 'light' || stored === 'dark') {
-    return stored;
-  }
-
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function applyTheme(theme: Theme) {
-  document.documentElement.classList.toggle('dark', theme === 'dark');
-  document.documentElement.dataset.theme = theme;
-  window.localStorage.setItem('theme', theme);
+  window.localStorage.setItem(
+    'theme',
+    nextTheme,
+  );
 }
 
 export function PublicThemeToggle() {
-  const [theme, setTheme] = useState<Theme>(() => getInitialTheme());
-
-  useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
-
-  function toggleTheme() {
-    setTheme((currentTheme) => (currentTheme === 'dark' ? 'light' : 'dark'));
-  }
-
   return (
     <button
       type="button"
-      aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+      aria-label="Toggle theme"
+      title="Toggle theme"
       onClick={toggleTheme}
-      className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--primary)] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]"
+      className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--primary)] transition hover:border-[var(--primary)] hover:bg-[var(--surface)]"
     >
-      {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      <Sun
+        className="hidden h-4 w-4 dark:block"
+        aria-hidden="true"
+      />
+
+      <Moon
+        className="h-4 w-4 dark:hidden"
+        aria-hidden="true"
+      />
     </button>
   );
 }

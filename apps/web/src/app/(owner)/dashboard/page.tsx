@@ -1,401 +1,548 @@
 import Link from 'next/link';
-import {
-  AlertCircle,
-  ArrowRight,
-  Boxes,
-  CreditCard,
-  PackagePlus,
-  Plus,
-  ShoppingBag,
-  Sparkles,
-  WalletCards,
-} from 'lucide-react';
-import { desc } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { db } from '@mamas-pride/db/client';
-import { products, sales } from '@mamas-pride/db/schema';
+import {
+  cashDrawerMovements,
+  cashDrawers,
+  salePayments,
+  expenses,
+  products,
+  saleItems,
+  sales,
+} from '@mamas-pride/db/schema';
 import { requireUser } from '@/lib/auth/session';
+import { getExpectedDrawerCash } from '@/lib/cash-drawer/calculations';
+
+const KIGALI_TIME_ZONE = 'Africa/Kigali';
 
 function money(value: string | number) {
   return `RWF ${Number(value).toLocaleString('en-US')}`;
 }
 
-function isToday(value: Date) {
-  const today = new Date();
+function kigaliDateKey(value: Date) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: KIGALI_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(value);
+}
 
-  return (
-    value.getFullYear() === today.getFullYear() &&
-    value.getMonth() === today.getMonth() &&
-    value.getDate() === today.getDate()
-  );
+function isToday(value: Date) {
+  return kigaliDateKey(value) === kigaliDateKey(new Date());
+}
+
+function todayLabel() {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: KIGALI_TIME_ZONE,
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  }).format(new Date());
+}
+
+function timeLabel(value: Date) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: KIGALI_TIME_ZONE,
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(value);
 }
 
 function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
+function paymentName(value: string) {
+  const names: Record<string, string> = {
+    CASH: 'Cash',
+    MOBILE_MONEY: 'Mobile money',
+    BANK: 'Bank',
+    CARD: 'Card',
+  };
+
+  return names[value] || value.replaceAll('_', ' ');
+}
+
 export default async function DashboardPage() {
   const user = await requireUser();
-
-  const saleList = await db
-    .select()
-    .from(sales)
-    .orderBy(desc(sales.saleDate));
-
-  const productList = await db
-    .select()
-    .from(products)
-    .orderBy(desc(products.createdAt));
-
   const isOwner = user.role === 'OWNER';
 
-  const todaySales = saleList.filter((sale) => isToday(sale.saleDate));
+  const [
+    saleList,
+    productList,
+    expenseList,
+    paymentList,
+    currentDrawer,
+  ] = await Promise.all([
+    db.select().from(sales).orderBy(desc(sales.saleDate)),
+    db.select().from(products).orderBy(desc(products.createdAt)),
+    db.select().from(expenses).orderBy(desc(expenses.expenseDate)),
+    db
+      .select()
+      .from(salePayments)
+      .where(
+        eq(
+          salePayments.isActive,
+          true,
+        ),
+      )
+      .orderBy(
+        desc(
+          salePayments.paidAt,
+        ),
+      ),
+    db.query.cashDrawers.findFirst({
+      where: eq(cashDrawers.status, 'OPEN'),
+      orderBy: desc(cashDrawers.openedAt),
+    }),
+  ]);
+
+  const currentMovements = currentDrawer
+    ? await db
+        .select()
+        .from(cashDrawerMovements)
+        .where(eq(cashDrawerMovements.drawerId, currentDrawer.id))
+        .orderBy(desc(cashDrawerMovements.createdAt))
+    : [];
+
+  const todaySales = saleList.filter((sale) =>
+    isToday(sale.saleDate),
+  );
+
+  const todaySaleIds = todaySales.map((sale) => sale.id);
+
+  const todaySaleItems =
+    todaySaleIds.length > 0
+      ? await db
+          .select()
+          .from(saleItems)
+          .where(inArray(saleItems.saleId, todaySaleIds))
+      : [];
+
   const activeProducts = productList.filter(
-    (product) => product.status === 'ACTIVE' && product.itemType === 'PRODUCT',
+    (product) =>
+      product.status === 'ACTIVE' &&
+      product.itemType === 'PRODUCT',
   );
 
   const lowStockProducts = activeProducts
-    .filter((product) => product.quantity <= product.minQuantity)
+    .filter(
+      (product) => product.quantity <= product.minQuantity,
+    )
     .sort((a, b) => a.quantity - b.quantity);
 
   const unpaidSales = saleList
     .filter((sale) => Number(sale.balanceAmount) > 0)
-    .sort((a, b) => Number(b.balanceAmount) - Number(a.balanceAmount));
+    .sort(
+      (a, b) =>
+        Number(b.balanceAmount) - Number(a.balanceAmount),
+    );
 
-  const todaySalesTotal = todaySales.reduce(
-    (sum, sale) => sum + Number(sale.totalAmount),
+  const todayExpenses = expenseList.filter((expense) =>
+    isToday(expense.expenseDate),
+  );
+
+  const todayPayments =
+    paymentList.filter(
+      (payment) =>
+        isToday(
+          payment.paidAt,
+        ),
+    );
+
+  const todaySalesTotal =
+    todaySales.reduce(
+      (sum, sale) =>
+        sum +
+        Number(
+          sale.totalAmount,
+        ),
+      0,
+    );
+
+  /*
+   * Received means customer money that actually
+   * remained with the business today:
+   *
+   * received - returned/refunded.
+   *
+   * Extra intentionally kept therefore remains
+   * real money received, but does not change
+   * the sale's product revenue or profit.
+   */
+  const todayMoneyReceived =
+    todayPayments.reduce(
+      (sum, payment) =>
+        sum +
+        Number(
+          payment.receivedAmount,
+        ) -
+        Number(
+          payment.returnedAmount,
+        ),
+      0,
+    );
+
+  const todayLaterMoney =
+    todayPayments
+      .filter(
+        (payment) =>
+          payment.paymentType ===
+          'LATER_PAYMENT',
+      )
+      .reduce(
+        (sum, payment) =>
+          sum +
+          Number(
+            payment.receivedAmount,
+          ) -
+          Number(
+            payment.returnedAmount,
+          ),
+        0,
+      );
+
+  const todayExpensesTotal = todayExpenses.reduce(
+    (sum, expense) => sum + Number(expense.amount),
     0,
   );
 
-  const todayMoneyCollected = todaySales.reduce(
-    (sum, sale) => sum + Number(sale.paidAmount),
+  const todayGrossProfit = todaySaleItems.reduce(
+    (sum, item) => sum + Number(item.profitAmount || 0),
     0,
   );
 
-  const todayUnpaidAmount = todaySales.reduce(
-    (sum, sale) => sum + Number(sale.balanceAmount),
-    0,
-  );
+  const todayNetProfit =
+    todayGrossProfit - todayExpensesTotal;
 
-  const summaryCards = isOwner
-    ? [
-        {
-          label: 'Today sales',
-          value: money(todaySalesTotal),
-          helper: plural(todaySales.length, 'sale'),
-          icon: ShoppingBag,
-        },
-        {
-          label: 'Money collected',
-          value: money(todayMoneyCollected),
-          helper: 'Cash, MoMo, card, or bank',
-          icon: WalletCards,
-        },
-        {
-          label: 'Unpaid sales',
-          value: money(todayUnpaidAmount),
-          helper: plural(unpaidSales.length, 'unpaid sale'),
-          icon: CreditCard,
-        },
-        {
-          label: 'Low stock',
-          value: plural(lowStockProducts.length, 'item'),
-          helper: 'Check these items',
-          icon: AlertCircle,
-        },
-      ]
-    : [
-        {
-          label: 'Today sales',
-          value: plural(todaySales.length, 'sale'),
-          helper: 'Sales made today',
-          icon: ShoppingBag,
-        },
-        {
-          label: 'Low stock',
-          value: plural(lowStockProducts.length, 'item'),
-          helper: 'Tell the owner',
-          icon: AlertCircle,
-        },
-        {
-          label: 'Products',
-          value: plural(activeProducts.length, 'item'),
-          helper: 'Clothes, shoes, bags, accessories',
-          icon: Boxes,
-        },
-        {
-          label: 'Unpaid sales',
-          value: plural(unpaidSales.length, 'sale'),
-          helper: 'Customers to follow',
-          icon: CreditCard,
-        },
-      ];
+  const expectedCash = currentDrawer
+    ? getExpectedDrawerCash(
+        currentDrawer,
+        currentMovements,
+      )
+    : 0;
 
-  const quickActions = [
+  const ownerSummary = [
     {
-      label: 'New sale',
-      helper: 'Sell one item or many items',
-      href: '/sales/new',
-      icon: Plus,
-      primary: true,
+      label: 'Sales',
+      value: money(todaySalesTotal),
+      helper: plural(todaySales.length, 'sale'),
     },
     {
-      label: 'Add product',
-      helper: 'Clothes, shoes, bags, accessories',
-      href: '/products/new',
-      icon: PackagePlus,
-      primary: false,
+      label: 'Received',
+      value: money(todayMoneyReceived),
+      helper:
+        todayLaterMoney > 0
+          ? 'Sales + later payments today'
+          : 'Money received today',
     },
     {
-      label: 'Add stock',
-      helper: 'Add items received in the shop',
-      href: '/stock/receive',
-      icon: Boxes,
-      primary: false,
+      label: 'Expenses',
+      value: money(todayExpensesTotal),
+      helper: 'Spent today',
+    },
+    {
+      label: 'Net profit',
+      value: money(todayNetProfit),
+      helper: 'After today’s expenses',
+      negative: todayNetProfit < 0,
     },
   ];
 
-  const stockPreview = lowStockProducts.slice(0, 5);
-  const unpaidPreview = unpaidSales.slice(0, 5);
-  const recentSales = todaySales.slice(0, 5);
+  const staffSummary = [
+    {
+      label: 'Sales today',
+      value: plural(todaySales.length, 'sale'),
+      helper: 'Recorded today',
+    },
+    {
+      label: 'Low stock',
+      value: plural(lowStockProducts.length, 'item'),
+      helper: 'Needs restocking',
+    },
+    {
+      label: 'Products',
+      value: plural(activeProducts.length, 'item'),
+      helper: 'Active products',
+    },
+    {
+      label: 'Unpaid sales',
+      value: plural(unpaidSales.length, 'sale'),
+      helper: 'Customers to follow',
+    },
+  ];
+
+  const summary = isOwner ? ownerSummary : staffSummary;
+  const recentSales = todaySales.slice(0, 6);
+
+  const hasAttention =
+    lowStockProducts.length > 0 ||
+    unpaidSales.length > 0;
 
   return (
-    <section className="space-y-5 sm:space-y-6">
-      <section className="business-card rounded-3xl p-5 sm:p-6">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="max-w-xl">
-            <p className="text-xs font-black uppercase tracking-[0.22em] text-[var(--primary)]">
-              Shop today
+    <section className="space-y-4 sm:space-y-5">
+      <section>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[var(--primary)]">
+              Today
             </p>
-            <h2 className="shop-display mt-2 text-4xl font-bold leading-none text-[var(--text)] sm:text-5xl">
-              Today at a glance.
-            </h2>
-            <p className="mt-3 text-sm font-bold leading-6 text-[var(--muted)]">
-              See today’s sales, money collected, unpaid sales, and stock to check.
+
+            <p className="mt-1 text-sm font-bold text-[var(--muted)]">
+              {todayLabel()}
             </p>
           </div>
 
           <Link
             href="/sales/new"
-            className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl border border-[var(--primary)] bg-[var(--primary)] px-5 text-sm font-black text-white shadow-sm transition hover:border-[var(--primary-strong)] hover:bg-[var(--primary-strong)]"
+            className="inline-flex h-10 items-center justify-center rounded-lg bg-[var(--primary)] px-5 text-sm font-black text-white transition hover:bg-[var(--primary-strong)]"
           >
             New sale
-            <ArrowRight className="h-4 w-4" />
           </Link>
+        </div>
+
+        <div className="mt-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
+          <div className="grid grid-cols-2 xl:grid-cols-4">
+            {summary.map((item, index) => (
+              <div
+                key={item.label}
+                className={[
+                  'px-5 py-5 sm:px-6 sm:py-5',
+                  index % 2 === 0
+                    ? 'border-r border-[var(--border)]'
+                    : '',
+                  index < 2
+                    ? 'border-b border-[var(--border)] xl:border-b-0'
+                    : '',
+                  index > 0
+                    ? 'xl:border-l xl:border-[var(--border)]'
+                    : '',
+                  index === 2
+                    ? 'border-r border-[var(--border)]'
+                    : '',
+                ].join(' ')}
+              >
+                <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
+                  {item.label}
+                </p>
+
+                <p
+                  className={
+                    'negative' in item && item.negative
+                      ? 'mt-2 text-2xl font-black tracking-tight text-[var(--danger)]'
+                      : 'mt-2 text-2xl font-black tracking-tight text-[var(--text)]'
+                  }
+                >
+                  {item.value}
+                </p>
+
+                <p className="mt-1 text-xs font-bold text-[var(--muted)]">
+                  {item.helper}
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
-      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {summaryCards.map((card) => {
-          const Icon = card.icon;
-
-          return (
-            <article key={card.label} className="business-card rounded-3xl p-4 sm:p-5">
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--muted)]">
-                  {card.label}
-                </p>
-                <Icon className="h-5 w-5 shrink-0 text-[var(--primary)]" />
-              </div>
-
-              <p className="mt-5 break-words text-2xl font-black tracking-tight text-[var(--text)] sm:text-3xl">
-                {card.value}
-              </p>
-              <p className="mt-2 text-xs font-bold leading-5 text-[var(--muted)]">
-                {card.helper}
-              </p>
-            </article>
-          );
-        })}
-      </section>
-
-      <section className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
-        <article className="business-card rounded-3xl p-5 sm:p-6">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-[var(--primary)]">
-                Do this
-              </p>
-              <h2 className="shop-display mt-1 text-3xl font-bold leading-none text-[var(--text)]">
-                Start here
-              </h2>
-            </div>
-            <Sparkles className="h-5 w-5 text-[var(--secondary)]" />
-          </div>
-
-          <div className="mt-5 grid gap-3">
-            {quickActions.map((action) => {
-              const Icon = action.icon;
-
-              return (
-                <Link
-                  key={action.href}
-                  href={action.href}
-                  className={
-                    action.primary
-                      ? 'flex items-center justify-between gap-4 rounded-2xl border border-[var(--primary)] bg-[var(--primary)] px-4 py-4 text-white transition hover:border-[var(--primary-strong)] hover:bg-[var(--primary-strong)]'
-                      : 'flex items-center justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 py-4 text-[var(--text)] transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]'
-                  }
-                >
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span
-                      className={
-                        action.primary
-                          ? 'flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/15'
-                          : 'flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)]'
-                      }
-                    >
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-black">{action.label}</span>
-                      <span
-                        className={
-                          action.primary
-                            ? 'mt-0.5 block text-xs font-bold text-white/80'
-                            : 'mt-0.5 block text-xs font-bold text-[var(--muted)]'
-                        }
-                      >
-                        {action.helper}
-                      </span>
-                    </span>
-                  </span>
-                  <ArrowRight className="h-4 w-4 shrink-0" />
-                </Link>
-              );
-            })}
-          </div>
-        </article>
-
-        <article className="business-card rounded-3xl p-5 sm:p-6">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-[var(--primary)]">
-                Check stock
-              </p>
-              <h2 className="shop-display mt-1 text-3xl font-bold leading-none text-[var(--text)]">
-                Items running low
-              </h2>
-            </div>
-            <Link
-              href="/stock"
-              className="inline-flex h-10 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 text-xs font-black text-[var(--text)] transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]"
-            >
-              Open
-            </Link>
-          </div>
-
-          <div className="mt-5 divide-y divide-[var(--border)] border-t border-[var(--border)]">
-            {stockPreview.length > 0 ? (
-              stockPreview.map((product) => (
-                <div key={product.id} className="flex items-center justify-between gap-4 py-4">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-black text-[var(--text)]">
-                      {product.name}
-                    </p>
-                    <p className="mt-1 text-xs font-bold text-[var(--muted)]">
-                      {product.category}
-                    </p>
-                  </div>
-                  <p className="shrink-0 rounded-2xl border border-[var(--danger)] px-3 py-1.5 text-xs font-black text-[var(--danger)]">
-                    {product.quantity} left
-                  </p>
-                </div>
-              ))
-            ) : (
-              <div className="py-6 text-sm font-bold text-[var(--muted)]">
-                Stock looks good for now.
-              </div>
-            )}
-          </div>
-        </article>
-      </section>
-
       <section className="grid gap-4 lg:grid-cols-2">
-        <article className="business-card rounded-3xl p-5 sm:p-6">
-          <div className="flex items-start justify-between gap-4">
+        <article className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
+          <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-4 sm:px-6 sm:py-5">
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-[var(--primary)]">
-                Unpaid sales
+              <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
+                Money
               </p>
-              <h2 className="shop-display mt-1 text-3xl font-bold leading-none text-[var(--text)]">
-                Customers who owe
+
+              <h2 className="mt-1 text-lg font-black text-[var(--text)]">
+                Cash drawer
               </h2>
             </div>
-            <Link
-              href="/debts"
-              className="inline-flex h-10 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 text-xs font-black text-[var(--text)] transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]"
-            >
-              Open
-            </Link>
+
+            {currentDrawer ? (
+              <Link
+                href="/money"
+                className="text-xs font-black text-[var(--primary)] hover:text-[var(--primary-strong)]"
+              >
+                View
+              </Link>
+            ) : null}
           </div>
 
-          <div className="mt-5 divide-y divide-[var(--border)] border-t border-[var(--border)]">
-            {unpaidPreview.length > 0 ? (
-              unpaidPreview.map((sale) => (
-                <div key={sale.id} className="flex items-center justify-between gap-4 py-4">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-black text-[var(--text)]">
-                      {sale.customerName || 'Walk-in customer'}
-                    </p>
-                    <p className="mt-1 text-xs font-bold text-[var(--muted)]">
-                      {sale.customerPhone || 'No phone saved'}
-                    </p>
-                  </div>
-                  <p className="shrink-0 text-sm font-black text-[var(--danger)]">
-                    {money(sale.balanceAmount)}
+          <div className="px-5 py-4 sm:px-6 sm:py-5">
+            {currentDrawer ? (
+              <div className="flex items-end justify-between gap-5">
+                <div>
+                  <p className="text-xs font-bold text-[var(--muted)]">
+                    Expected cash
+                  </p>
+
+                  <p className="mt-1 text-2xl font-black tracking-tight text-[var(--text)]">
+                    {money(expectedCash)}
+                  </p>
+
+                  <p className="mt-1.5 text-xs font-bold text-[var(--muted)]">
+                    Opened {timeLabel(currentDrawer.openedAt)}
                   </p>
                 </div>
-              ))
+
+                <span className="text-sm font-black text-[var(--success)]">
+                  Open
+                </span>
+              </div>
             ) : (
-              <div className="py-6 text-sm font-bold text-[var(--muted)]">
-                No customer owes money right now.
+              <div className="flex items-center justify-between gap-5">
+                <div>
+                  <p className="text-base font-black text-[var(--text)]">
+                    Drawer closed
+                  </p>
+
+                  <p className="mt-1 text-sm font-bold text-[var(--muted)]">
+                    Open it before taking cash payments.
+                  </p>
+                </div>
+
+                <Link
+                  href="/money"
+                  className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] px-3 text-xs font-black text-[var(--text)] transition hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                >
+                  Open drawer
+                </Link>
               </div>
             )}
           </div>
         </article>
 
-        <article className="business-card rounded-3xl p-5 sm:p-6">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-[var(--primary)]">
-                Recent sales
-              </p>
-              <h2 className="shop-display mt-1 text-3xl font-bold leading-none text-[var(--text)]">
-                Sales made today
-              </h2>
-            </div>
-            <Link
-              href="/sales"
-              className="inline-flex h-10 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 text-xs font-black text-[var(--text)] transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]"
-            >
-              Open
-            </Link>
+        <article className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
+          <div className="border-b border-[var(--border)] px-5 py-4 sm:px-6 sm:py-5">
+            <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
+              Owner checks
+            </p>
+
+            <h2 className="mt-1 text-lg font-black text-[var(--text)]">
+              Needs attention
+            </h2>
           </div>
 
-          <div className="mt-5 divide-y divide-[var(--border)] border-t border-[var(--border)]">
-            {recentSales.length > 0 ? (
-              recentSales.map((sale) => (
-                <div key={sale.id} className="flex items-center justify-between gap-4 py-4">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-black text-[var(--text)]">
-                      {sale.customerName || 'Walk-in customer'}
+          {hasAttention ? (
+            <div className="divide-y divide-[var(--border)] px-5 sm:px-6">
+              {lowStockProducts.length > 0 ? (
+                <Link
+                  href="/stock"
+                  className="flex items-center justify-between gap-4 py-4"
+                >
+                  <div>
+                    <p className="text-sm font-black text-[var(--text)]">
+                      Low stock
                     </p>
-                    <p className="mt-1 text-xs font-bold text-[var(--muted)]">
-                      {sale.paymentMethod.replaceAll('_', ' ')}
+
+                    <p className="mt-0.5 text-xs font-bold text-[var(--muted)]">
+                      Products that need restocking
                     </p>
                   </div>
-                  <p className="shrink-0 text-sm font-black text-[var(--success)]">
+
+                  <span className="text-sm font-black text-[var(--danger)]">
+                    {lowStockProducts.length}
+                  </span>
+                </Link>
+              ) : null}
+
+              {unpaidSales.length > 0 ? (
+                <Link
+                  href="/debts"
+                  className="flex items-center justify-between gap-4 py-4"
+                >
+                  <div>
+                    <p className="text-sm font-black text-[var(--text)]">
+                      Unpaid sales
+                    </p>
+
+                    <p className="mt-0.5 text-xs font-bold text-[var(--muted)]">
+                      Customers who still owe
+                    </p>
+                  </div>
+
+                  <span className="text-sm font-black text-[var(--danger)]">
+                    {unpaidSales.length}
+                  </span>
+                </Link>
+              ) : null}
+            </div>
+          ) : (
+            <div className="px-5 py-4 sm:px-6 sm:py-5">
+              <p className="text-sm font-black text-[var(--text)]">
+                Nothing needs attention.
+              </p>
+
+              <p className="mt-1 text-xs font-bold text-[var(--muted)]">
+                Stock is okay and there are no unpaid sales.
+              </p>
+            </div>
+          )}
+        </article>
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
+        <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-4 sm:px-6 sm:py-5">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
+              Today
+            </p>
+
+            <h2 className="mt-1 text-lg font-black text-[var(--text)]">
+              Recent sales
+            </h2>
+          </div>
+
+          <Link
+            href="/sales"
+            className="text-xs font-black text-[var(--primary)] hover:text-[var(--primary-strong)]"
+          >
+            View all
+          </Link>
+        </div>
+
+        {recentSales.length > 0 ? (
+          <>
+            <div className="hidden grid-cols-[1.4fr_0.8fr_0.6fr_0.8fr] border-b border-[var(--border)] bg-[var(--surface)] px-6 py-3 text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)] md:grid">
+              <span>Customer</span>
+              <span>Payment</span>
+              <span>Time</span>
+              <span className="text-right">Amount</span>
+            </div>
+
+            <div className="divide-y divide-[var(--border)]">
+              {recentSales.map((sale) => (
+                <div
+                  key={sale.id}
+                  className="grid gap-2 px-5 py-4 sm:px-6 md:grid-cols-[1.4fr_0.8fr_0.6fr_0.8fr] md:items-center"
+                >
+                  <p className="truncate text-sm font-black text-[var(--text)]">
+                    {sale.customerName || 'Walk-in customer'}
+                  </p>
+
+                  <p className="text-xs font-bold text-[var(--muted)]">
+                    {paymentName(sale.paymentMethod)}
+                  </p>
+
+                  <p className="text-xs font-bold text-[var(--muted)]">
+                    {timeLabel(sale.saleDate)}
+                  </p>
+
+                  <p className="text-sm font-black text-[var(--text)] md:text-right">
                     {money(sale.totalAmount)}
                   </p>
                 </div>
-              ))
-            ) : (
-              <div className="py-6 text-sm font-bold text-[var(--muted)]">
-                No sale made today yet.
-              </div>
-            )}
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="px-5 py-4 sm:px-6 sm:py-5">
+            <p className="text-sm font-bold text-[var(--muted)]">
+              No sales recorded today.
+            </p>
           </div>
-        </article>
+        )}
       </section>
     </section>
   );

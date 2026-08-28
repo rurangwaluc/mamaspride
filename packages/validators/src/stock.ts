@@ -3,7 +3,11 @@ import { z } from 'zod';
 const moneySchema = z
   .string()
   .trim()
-  .regex(/^[0-9]+(\.[0-9]{1,2})?$/, 'Enter a valid amount.');
+  .regex(/^[0-9]+(\.[0-9]{1,2})?$/, 'Enter a valid amount.')
+  .refine(
+    (value) => Number(value) > 0,
+    'Buying price must be more than 0.',
+  );
 
 export const stockArrivalSchema = z.object({
   productId: z.string().uuid('Choose a product.'),

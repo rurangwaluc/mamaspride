@@ -34,7 +34,7 @@ export default async function ReportsPage({
 
   const summary = [
     { label: 'Sales total', value: money(report.summary.salesTotal), helper: 'Total sold in this period' },
-    { label: 'Money received', value: money(report.summary.moneyReceived), helper: 'Sale payments plus debt payments' },
+    { label: 'Money received', value: money(report.summary.moneyReceived), helper: 'Sale payments plus later payments' },
     { label: 'Unpaid', value: money(report.summary.creditGiven), helper: 'Still owed from period sales' },
     { label: 'Gross profit', value: money(report.summary.grossProfit), helper: 'Profit before expenses' },
     { label: 'Expenses', value: money(report.summary.expensesTotal), helper: 'Money spent in this period' },

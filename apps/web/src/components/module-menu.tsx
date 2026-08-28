@@ -33,7 +33,7 @@ const moduleGroups = [
         label: 'Money',
         href: '/money',
         icon: WalletCards,
-        roles: ['OWNER'],
+        roles: ['OWNER', 'EMPLOYEE'],
       },
     ],
   },
@@ -64,11 +64,6 @@ const moduleGroups = [
         icon: Users,
         roles: ['OWNER', 'EMPLOYEE'],
       },
-    ],
-  },
-  {
-    title: 'Owner tools',
-    items: [
       {
         label: 'Unpaid sales',
         href: '/debts',
@@ -79,6 +74,17 @@ const moduleGroups = [
         label: 'Expenses',
         href: '/expenses',
         icon: WalletCards,
+        roles: ['OWNER', 'EMPLOYEE'],
+      },
+    ],
+  },
+  {
+    title: 'Owner tools',
+    items: [
+      {
+        label: 'Requests',
+        href: '/requests',
+        icon: ClipboardList,
         roles: ['OWNER'],
       },
       {
@@ -108,12 +114,24 @@ function getVisibleGroups(userRole: UserRole) {
 
 type ModuleMenuProps = {
   userRole: UserRole;
+  initialPendingRequestCount?: number;
 };
 
-export function ModuleMenu({ userRole }: ModuleMenuProps) {
+export function ModuleMenu({
+  userRole,
+  initialPendingRequestCount = 0,
+}: ModuleMenuProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
+
+  const [
+    pendingRequestCount,
+    setPendingRequestCount,
+  ] = useState(
+    initialPendingRequestCount,
+  );
+
   const [isPending, startTransition] = useTransition();
   const visibleGroups = useMemo(() => getVisibleGroups(userRole), [userRole]);
   const allRoutes = useMemo(
@@ -126,6 +144,43 @@ export function ModuleMenu({ userRole }: ModuleMenuProps) {
       router.prefetch(route);
     });
   }, [allRoutes, router]);
+
+  useEffect(() => {
+    function handleRequestUpdate(
+      event: Event,
+    ) {
+      const detail = (
+        event as CustomEvent<{
+          count?: unknown;
+        }>
+      ).detail;
+
+      const nextCount = Number(
+        detail?.count || 0,
+      );
+
+      setPendingRequestCount(
+        Number.isFinite(nextCount)
+          ? Math.max(
+              0,
+              nextCount,
+            )
+          : 0,
+      );
+    }
+
+    window.addEventListener(
+      'mamas-pride:requests-updated',
+      handleRequestUpdate,
+    );
+
+    return () => {
+      window.removeEventListener(
+        'mamas-pride:requests-updated',
+        handleRequestUpdate,
+      );
+    };
+  }, []);
 
   function goToPage(href: string) {
     setIsOpen(false);
@@ -149,7 +204,17 @@ export function ModuleMenu({ userRole }: ModuleMenuProps) {
         aria-haspopup="menu"
       >
         <ClipboardList className="h-4 w-4" />
-        <span className="hidden sm:inline">{isPending ? 'Opening...' : 'Menu'}</span>
+        <span>{isPending ? 'Opening...' : 'Menu'}</span>
+
+        {userRole === 'OWNER' &&
+        pendingRequestCount > 0 ? (
+          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 py-0.5 text-[10px] font-black leading-none text-white">
+            {pendingRequestCount > 99
+              ? '99+'
+              : pendingRequestCount}
+          </span>
+        ) : null}
+
         <ChevronDown className="h-4 w-4" />
       </button>
 
@@ -197,7 +262,18 @@ export function ModuleMenu({ userRole }: ModuleMenuProps) {
                           }
                         >
                           <Icon className="h-4 w-4 shrink-0" />
-                          <span className="truncate">{item.label}</span>
+                          <span className="truncate">
+                            {item.label}
+                          </span>
+
+                          {item.href === '/requests' &&
+                          pendingRequestCount > 0 ? (
+                            <span className="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 py-0.5 text-[10px] font-black leading-none text-white">
+                              {pendingRequestCount > 99
+                                ? '99+'
+                                : pendingRequestCount}
+                            </span>
+                          ) : null}
                         </button>
                       );
                     })}

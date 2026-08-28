@@ -188,7 +188,7 @@ function ProductRows({
 function ReportPdf({ report }: ReportPdfProps) {
   const summary = [
     { label: 'Sales total', value: money(report.summary.salesTotal), helper: 'Total sold' },
-    { label: 'Money received', value: money(report.summary.moneyReceived), helper: 'Sales + debts paid' },
+    { label: 'Money received', value: money(report.summary.moneyReceived), helper: 'Sales + later payments' },
     { label: 'Unpaid', value: money(report.summary.creditGiven), helper: 'Still owed' },
     { label: 'Gross profit', value: money(report.summary.grossProfit), helper: 'Before expenses' },
     { label: 'Expenses', value: money(report.summary.expensesTotal), helper: 'Money spent' },

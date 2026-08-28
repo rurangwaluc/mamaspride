@@ -12,8 +12,11 @@ type PwaManagerProps = {
   deploymentVersion: string;
 };
 
-const DEPLOYMENT_RELOAD_KEY = 'mamas-pride:deployment-reload';
-const ACTION_RELOAD_KEY = 'mamas-pride:server-action-reload';
+const DEPLOYMENT_RELOAD_KEY =
+  'mamas-pride:deployment-reload';
+
+const ACTION_RELOAD_KEY =
+  'mamas-pride:server-action-reload';
 
 function getErrorMessage(value: unknown) {
   if (value instanceof Error) {
@@ -28,7 +31,8 @@ function getErrorMessage(value: unknown) {
 }
 
 function isStaleServerActionError(value: unknown) {
-  const message = getErrorMessage(value).toLowerCase();
+  const message =
+    getErrorMessage(value).toLowerCase();
 
   if (!message.includes('server action')) {
     return false;
@@ -36,52 +40,121 @@ function isStaleServerActionError(value: unknown) {
 
   return (
     message.includes('was not found') ||
-    message.includes('failed to find server action') ||
-    message.includes('unrecognizedactionerror')
+    message.includes(
+      'failed to find server action',
+    ) ||
+    message.includes(
+      'unrecognizedactionerror',
+    )
   );
 }
 
-export function PwaManager({ deploymentVersion }: PwaManagerProps) {
+async function clearDevelopmentPwaState() {
+  try {
+    if ('serviceWorker' in navigator) {
+      const registrations =
+        await navigator.serviceWorker.getRegistrations();
+
+      await Promise.all(
+        registrations
+          .filter(
+            (registration) =>
+              new URL(registration.scope).origin ===
+              window.location.origin,
+          )
+          .map((registration) =>
+            registration.unregister(),
+          ),
+      );
+    }
+
+    if ('caches' in window) {
+      const cacheNames =
+        await window.caches.keys();
+
+      await Promise.all(
+        cacheNames
+          .filter((name) =>
+            name.startsWith('mamas-pride-'),
+          )
+          .map((name) =>
+            window.caches.delete(name),
+          ),
+      );
+    }
+  } catch {
+    // Development should remain usable even
+    // if browser cache cleanup is unavailable.
+  }
+}
+
+export function PwaManager({
+  deploymentVersion,
+}: PwaManagerProps) {
   useEffect(() => {
+    // Never let a service worker control local development.
+    // Turbopack must always serve the newest JS and CSS.
+    if (process.env.NODE_ENV !== 'production') {
+      void clearDevelopmentPwaState();
+      return;
+    }
+
     let disposed = false;
     let checkingDeployment = false;
 
     async function refreshIfDeploymentChanged() {
-      if (disposed || checkingDeployment) {
+      if (
+        disposed ||
+        checkingDeployment
+      ) {
         return;
       }
 
       checkingDeployment = true;
 
       try {
-        const response = await fetch(`/api/version?t=${Date.now()}`, {
-          cache: 'no-store',
-          headers: {
-            Accept: 'application/json',
+        const response = await fetch(
+          `/api/version?t=${Date.now()}`,
+          {
+            cache: 'no-store',
+            headers: {
+              Accept: 'application/json',
+            },
           },
-        });
+        );
 
         if (!response.ok) {
           return;
         }
 
-        const data = (await response.json()) as {
-          version?: unknown;
-        };
-
-        if (typeof data.version !== 'string' || data.version.length === 0) {
-          return;
-        }
-
-        if (data.version === deploymentVersion) {
-          sessionStorage.removeItem(DEPLOYMENT_RELOAD_KEY);
-          return;
-        }
-
-        const reloadMarker = `${deploymentVersion}->${data.version}`;
+        const data =
+          (await response.json()) as {
+            version?: unknown;
+          };
 
         if (
-          sessionStorage.getItem(DEPLOYMENT_RELOAD_KEY) === reloadMarker
+          typeof data.version !== 'string' ||
+          data.version.length === 0
+        ) {
+          return;
+        }
+
+        if (
+          data.version === deploymentVersion
+        ) {
+          sessionStorage.removeItem(
+            DEPLOYMENT_RELOAD_KEY,
+          );
+          return;
+        }
+
+        const reloadMarker =
+          `${deploymentVersion}->${data.version}`;
+
+        if (
+          sessionStorage.getItem(
+            DEPLOYMENT_RELOAD_KEY,
+          ) === reloadMarker
         ) {
           return;
         }
@@ -93,20 +166,25 @@ export function PwaManager({ deploymentVersion }: PwaManagerProps) {
 
         window.location.reload();
       } catch {
-        // Keep the current page usable if the version check cannot run.
+        // Keep current page usable when offline.
       } finally {
         checkingDeployment = false;
       }
     }
 
-    function recoverFromStaleServerAction(value: unknown) {
-      if (!isStaleServerActionError(value)) {
+    function recoverFromStaleServerAction(
+      value: unknown,
+    ) {
+      if (
+        !isStaleServerActionError(value)
+      ) {
         return;
       }
 
       if (
-        sessionStorage.getItem(ACTION_RELOAD_KEY) ===
-        deploymentVersion
+        sessionStorage.getItem(
+          ACTION_RELOAD_KEY,
+        ) === deploymentVersion
       ) {
         return;
       }
@@ -119,15 +197,24 @@ export function PwaManager({ deploymentVersion }: PwaManagerProps) {
       window.location.reload();
     }
 
-    function handleWindowError(event: ErrorEvent) {
-      recoverFromStaleServerAction(event.error);
-      recoverFromStaleServerAction(event.message);
+    function handleWindowError(
+      event: ErrorEvent,
+    ) {
+      recoverFromStaleServerAction(
+        event.error,
+      );
+
+      recoverFromStaleServerAction(
+        event.message,
+      );
     }
 
     function handleUnhandledRejection(
       event: PromiseRejectionEvent,
     ) {
-      recoverFromStaleServerAction(event.reason);
+      recoverFromStaleServerAction(
+        event.reason,
+      );
     }
 
     function handleWindowFocus() {
@@ -135,48 +222,68 @@ export function PwaManager({ deploymentVersion }: PwaManagerProps) {
     }
 
     function handleVisibilityChange() {
-      if (document.visibilityState === 'visible') {
+      if (
+        document.visibilityState === 'visible'
+      ) {
         void refreshIfDeploymentChanged();
       }
     }
 
     async function registerServiceWorker() {
-      if (!('serviceWorker' in navigator)) {
+      if (
+        !('serviceWorker' in navigator)
+      ) {
         return;
       }
 
       try {
         const registration =
-          await navigator.serviceWorker.register('/sw.js', {
-            scope: '/',
-          });
+          await navigator.serviceWorker.register(
+            '/sw.js',
+            {
+              scope: '/',
+            },
+          );
 
         void registration.update();
 
         if (registration.waiting) {
           window.dispatchEvent(
-            new CustomEvent('mamas-pride:pwa-update-ready'),
+            new CustomEvent(
+              'mamas-pride:pwa-update-ready',
+            ),
           );
         }
 
-        registration.addEventListener('updatefound', () => {
-          const worker = registration.installing;
+        registration.addEventListener(
+          'updatefound',
+          () => {
+            const worker =
+              registration.installing;
 
-          if (!worker) {
-            return;
-          }
-
-          worker.addEventListener('statechange', () => {
-            if (
-              worker.state === 'installed' &&
-              navigator.serviceWorker.controller
-            ) {
-              window.dispatchEvent(
-                new CustomEvent('mamas-pride:pwa-update-ready'),
-              );
+            if (!worker) {
+              return;
             }
-          });
-        });
+
+            worker.addEventListener(
+              'statechange',
+              () => {
+                if (
+                  worker.state ===
+                    'installed' &&
+                  navigator.serviceWorker
+                    .controller
+                ) {
+                  window.dispatchEvent(
+                    new CustomEvent(
+                      'mamas-pride:pwa-update-ready',
+                    ),
+                  );
+                }
+              },
+            );
+          },
+        );
       } catch (error) {
         console.error(
           'Service worker registration failed:',
@@ -188,8 +295,16 @@ export function PwaManager({ deploymentVersion }: PwaManagerProps) {
     void registerServiceWorker();
     void refreshIfDeploymentChanged();
 
-    window.addEventListener('focus', handleWindowFocus);
-    window.addEventListener('error', handleWindowError);
+    window.addEventListener(
+      'focus',
+      handleWindowFocus,
+    );
+
+    window.addEventListener(
+      'error',
+      handleWindowError,
+    );
+
     window.addEventListener(
       'unhandledrejection',
       handleUnhandledRejection,
@@ -200,14 +315,17 @@ export function PwaManager({ deploymentVersion }: PwaManagerProps) {
       handleVisibilityChange,
     );
 
-    const deploymentCheckInterval = window.setInterval(() => {
-      void refreshIfDeploymentChanged();
-    }, 60_000);
+    const deploymentCheckInterval =
+      window.setInterval(() => {
+        void refreshIfDeploymentChanged();
+      }, 60_000);
 
     return () => {
       disposed = true;
 
-      window.clearInterval(deploymentCheckInterval);
+      window.clearInterval(
+        deploymentCheckInterval,
+      );
 
       window.removeEventListener(
         'focus',

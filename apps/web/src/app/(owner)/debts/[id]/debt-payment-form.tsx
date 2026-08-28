@@ -1,6 +1,9 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import {
+  useActionState,
+  useState,
+} from 'react';
 import { recordDebtPaymentAction } from '@/lib/debts/actions';
 
 type DebtPaymentFormProps = {
@@ -9,99 +12,160 @@ type DebtPaymentFormProps = {
   hasOpenDrawer: boolean;
 };
 
-type PaymentMethod = 'CASH' | 'MOBILE_MONEY' | 'BANK' | 'CARD';
+type PaymentMethod =
+  | 'CASH'
+  | 'MOBILE_MONEY'
+  | 'BANK'
+  | 'CARD';
 
-function money(value: string | number) {
-  return `RWF ${Number(value).toLocaleString('en-US')}`;
-}
+export function DebtPaymentForm({
+  saleId,
+  balanceAmount,
+  hasOpenDrawer,
+}: DebtPaymentFormProps) {
+  const [
+    state,
+    action,
+    pending,
+  ] = useActionState(
+    recordDebtPaymentAction,
+    {},
+  );
 
-export function DebtPaymentForm({ saleId, balanceAmount, hasOpenDrawer }: DebtPaymentFormProps) {
-  const [state, action, pending] = useActionState(recordDebtPaymentAction, {});
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
+  const [
+    paymentMethod,
+    setPaymentMethod,
+  ] =
+    useState<PaymentMethod>(
+      'CASH',
+    );
 
-  const isCashPaymentLocked = paymentMethod === 'CASH' && !hasOpenDrawer;
+  const isCashPaymentLocked =
+    paymentMethod ===
+      'CASH' &&
+    !hasOpenDrawer;
 
   return (
-    <form action={action} className="space-y-4">
-      <input type="hidden" name="saleId" value={saleId} />
+    <form
+      action={action}
+      className="space-y-4"
+    >
+      <input
+        type="hidden"
+        name="saleId"
+        value={saleId}
+      />
 
-      <div className="rounded-2xl border border-neutral-200 bg-[#FAFAFC] p-4 dark:border-[#343434] dark:bg-[#161616]">
-        <p className="text-xs font-black uppercase tracking-[0.14em] text-[#6B7280] dark:text-[#A3A3A3]">
-          Unpaid amount
-        </p>
-        <p className="mt-2 text-2xl font-black text-[#F2A71B]">
-          {money(balanceAmount)}
-        </p>
-      </div>
-
-      <div className="space-y-2">
-        <label htmlFor="amount" className="text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-          Amount paid now
+      <div>
+        <label
+          htmlFor="amount"
+          className="text-sm font-black text-[var(--text)]"
+        >
+          Amount paid
         </label>
+
         <input
           id="amount"
           name="amount"
+          type="number"
           inputMode="decimal"
-          placeholder="Example: 5000"
-          className="h-12 w-full rounded-2xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-[#222222] outline-none focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
+          min="0.01"
+          step="0.01"
+          max={balanceAmount}
+          required
+          placeholder="0"
+          className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm font-semibold text-[var(--text)] outline-none focus:border-[var(--primary)]"
         />
       </div>
 
-      <div className="space-y-2">
-        <label htmlFor="paymentMethod" className="text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-          Payment method
+      <div>
+        <label
+          htmlFor="paymentMethod"
+          className="text-sm font-black text-[var(--text)]"
+        >
+          Paid by
         </label>
+
         <select
           id="paymentMethod"
           name="paymentMethod"
           value={paymentMethod}
-          onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}
-          className="h-12 w-full rounded-2xl border border-neutral-200 bg-white px-3 text-sm font-black text-[#222222] outline-none focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
+          onChange={(event) =>
+            setPaymentMethod(
+              event.target
+                .value as PaymentMethod,
+            )
+          }
+          className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm font-black text-[var(--text)] outline-none focus:border-[var(--primary)]"
         >
-          <option value="CASH">Cash</option>
-          <option value="MOBILE_MONEY">Mobile money</option>
-          <option value="BANK">Bank</option>
-          <option value="CARD">Card</option>
+          <option value="CASH">
+            Cash
+          </option>
+          <option value="MOBILE_MONEY">
+            Mobile money
+          </option>
+          <option value="BANK">
+            Bank
+          </option>
+          <option value="CARD">
+            Card
+          </option>
         </select>
 
         {isCashPaymentLocked ? (
-          <p className="text-xs font-black text-[#E85D5D]">
-            Open the cash drawer before saving a cash debt payment.
+          <p className="mt-2 text-xs font-black text-[#E85D5D]">
+            Open the cash
+            drawer before
+            saving a cash
+            payment.
           </p>
         ) : null}
       </div>
 
-      <div className="space-y-2">
-        <label htmlFor="notes" className="text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-          Notes
+      <div>
+        <label
+          htmlFor="notes"
+          className="text-sm font-black text-[var(--text)]"
+        >
+          Note{' '}
+          <span className="font-semibold text-[var(--muted)]">
+            (optional)
+          </span>
         </label>
-        <textarea
+
+        <input
           id="notes"
           name="notes"
-          rows={3}
-          placeholder="Optional"
-          className="w-full resize-none rounded-2xl border border-neutral-200 bg-white px-3 py-3 text-sm font-semibold text-[#222222] outline-none focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
+          placeholder="Add a note"
+          className="mt-2 h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-sm font-semibold text-[var(--text)] outline-none placeholder:text-[var(--muted)] focus:border-[var(--primary)]"
         />
       </div>
 
       {state.error ? (
-        <div className="rounded-2xl border border-[#F2C94C]/50 bg-[#F2C94C]/10 px-4 py-3 text-sm font-black text-[#8a6413] dark:text-[#FFD45A]">
+        <div className="rounded-lg border border-[#E85D5D]/30 px-3 py-2 text-sm font-bold text-[#E85D5D]">
           {state.error}
         </div>
       ) : null}
 
       {state.success ? (
-        <div className="rounded-2xl border border-[#5F8A63]/40 bg-[#5F8A63]/10 px-4 py-3 text-sm font-black text-[#5F8A63] dark:text-[#79C27D]">
+        <div className="rounded-lg border border-[#5F8A63]/30 px-3 py-2 text-sm font-bold text-[#5F8A63] dark:text-[#79C27D]">
           {state.success}
         </div>
       ) : null}
 
       <button
         type="submit"
-        disabled={pending || isCashPaymentLocked}
-        className="h-12 w-full rounded-2xl bg-[var(--primary)] px-5 text-sm font-black text-white shadow-sm transition hover:bg-[var(--primary-strong)] disabled:cursor-not-allowed disabled:border disabled:border-[#E85D5D]/40 disabled:bg-[#343434] disabled:text-[#A3A3A3] disabled:shadow-none dark:disabled:bg-[#161616]"
+        disabled={
+          pending ||
+          isCashPaymentLocked
+        }
+        className="h-11 w-full rounded-lg bg-[var(--primary)] px-5 text-sm font-black text-white transition hover:bg-[var(--primary-strong)] disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {pending ? 'Saving...' : isCashPaymentLocked ? 'Open cash drawer first' : 'Save payment'}
+        {pending
+          ? 'Saving...'
+          : isCashPaymentLocked
+            ? 'Open cash drawer first'
+            : 'Save payment'}
       </button>
     </form>
   );

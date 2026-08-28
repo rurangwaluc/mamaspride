@@ -1,9 +1,15 @@
 'use server';
 
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { db } from '@mamas-pride/db/client';
-import { cashDrawerMovements, cashDrawers, debtPayments, sales } from '@mamas-pride/db/schema';
+import {
+  cashDrawerMovements,
+  cashDrawers,
+  debtPayments,
+  salePayments,
+  sales,
+} from '@mamas-pride/db/schema';
 import { debtPaymentSchema } from '@mamas-pride/validators/debt';
 import { requireUser } from '@/lib/auth/session';
 
@@ -48,7 +54,11 @@ export async function recordDebtPaymentAction(
     };
   }
 
-  const [sale] = await db.select().from(sales).where(eq(sales.id, parsed.data.saleId)).limit(1);
+  const [sale] = await db
+    .select()
+    .from(sales)
+    .where(eq(sales.id, parsed.data.saleId))
+    .limit(1);
 
   if (!sale) {
     return {
@@ -56,7 +66,9 @@ export async function recordDebtPaymentAction(
     };
   }
 
-  const currentBalance = Number(sale.balanceAmount);
+  const currentBalance = Number(
+    sale.balanceAmount,
+  );
 
   if (currentBalance <= 0) {
     return {
@@ -70,58 +82,195 @@ export async function recordDebtPaymentAction(
     };
   }
 
-  let openDrawer: typeof cashDrawers.$inferSelect | undefined;
+  const customerName =
+    sale.customerName ||
+    'Walk-in customer';
 
-  if (parsed.data.paymentMethod === 'CASH') {
-    const [drawer] = await db
-      .select()
-      .from(cashDrawers)
-      .where(eq(cashDrawers.status, 'OPEN'))
-      .orderBy(desc(cashDrawers.openedAt))
-      .limit(1);
+  try {
+    await db.transaction(async (tx) => {
+      /*
+       * Update the balance atomically.
+       *
+       * PostgreSQL will re-check this condition
+       * if another payment changes the same sale
+       * while this transaction is waiting.
+       */
+      const [updatedSale] = await tx
+        .update(sales)
+        .set({
+          paidAmount: sql`${sales.paidAmount} + ${toMoney(amount)}`,
+          balanceAmount: sql`${sales.balanceAmount} - ${toMoney(amount)}`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(
+              sales.id,
+              sale.id,
+            ),
+            gte(
+              sales.balanceAmount,
+              toMoney(amount),
+            ),
+          ),
+        )
+        .returning({
+          id: sales.id,
+        });
 
-    if (!drawer) {
-      return {
-        error: 'Open the cash drawer before saving a cash debt payment.',
-      };
-    }
+      if (!updatedSale) {
+        throw new Error(
+          'The unpaid amount changed. Refresh and check the remaining balance.',
+        );
+      }
 
-    openDrawer = drawer;
-  }
+      let openDrawer:
+        | typeof cashDrawers.$inferSelect
+        | undefined;
 
-  const nextPaid = Number(sale.paidAmount) + amount;
-  const nextBalance = currentBalance - amount;
-  const customerName = sale.customerName || 'Walk-in customer';
+      if (
+        parsed.data.paymentMethod ===
+        'CASH'
+      ) {
+        const [drawer] = await tx
+          .select()
+          .from(cashDrawers)
+          .where(
+            eq(
+              cashDrawers.status,
+              'OPEN',
+            ),
+          )
+          .orderBy(
+            desc(
+              cashDrawers.openedAt,
+            ),
+          )
+          .limit(1);
 
-  await db.transaction(async (tx) => {
-    await tx.insert(debtPayments).values({
-      saleId: sale.id,
-      paymentMethod: parsed.data.paymentMethod,
-      amount: toMoney(amount),
-      notes: cleanOptional(parsed.data.notes),
+        if (!drawer) {
+          throw new Error(
+            'Open the cash drawer before saving a cash payment.',
+          );
+        }
+
+        openDrawer = drawer;
+      }
+
+      const [debtPayment] =
+        await tx
+          .insert(
+            debtPayments,
+          )
+          .values({
+            saleId:
+              sale.id,
+            receivedByUserId:
+              user.id,
+            paymentMethod:
+              parsed.data
+                .paymentMethod,
+            amount:
+              toMoney(
+                amount,
+              ),
+            notes:
+              cleanOptional(
+                parsed.data.notes,
+              ),
+          })
+          .returning({
+            id:
+              debtPayments.id,
+            paidAt:
+              debtPayments.paidAt,
+            createdAt:
+              debtPayments.createdAt,
+          });
+
+      if (!debtPayment) {
+        throw new Error(
+          'Payment history could not be saved.',
+        );
+      }
+
+      /*
+       * Keep debt_payments temporarily for compatibility,
+       * but every new later payment also enters the
+       * permanent unified payment ledger.
+       */
+      await tx
+        .insert(
+          salePayments,
+        )
+        .values({
+          saleId:
+            sale.id,
+          receivedByUserId:
+            user.id,
+          sourceDebtPaymentId:
+            debtPayment.id,
+          paymentType:
+            'LATER_PAYMENT',
+          paymentMethod:
+            parsed.data
+              .paymentMethod,
+          receivedAmount:
+            toMoney(
+              amount,
+            ),
+          appliedAmount:
+            toMoney(
+              amount,
+            ),
+          returnedAmount:
+            toMoney(0),
+          returnMethod:
+            null,
+          extraKeptAmount:
+            toMoney(0),
+          extraReason:
+            null,
+          notes:
+            cleanOptional(
+              parsed.data.notes,
+            ),
+          paidAt:
+            debtPayment.paidAt,
+          createdAt:
+            debtPayment.createdAt,
+        });
+
+
+      if (openDrawer) {
+        await tx
+          .insert(
+            cashDrawerMovements,
+          )
+          .values({
+            drawerId:
+              openDrawer.id,
+            createdByUserId:
+              user.id,
+            movementType:
+              'CASH_DEBT_PAYMENT',
+            direction: 'IN',
+            amount:
+              toMoney(amount),
+            reason:
+              `Unpaid sale payment / ${customerName}`,
+            saleId: sale.id,
+          });
+      }
     });
-
-    if (openDrawer) {
-      await tx.insert(cashDrawerMovements).values({
-        drawerId: openDrawer.id,
-        createdByUserId: user.id,
-        movementType: 'CASH_DEBT_PAYMENT',
-        direction: 'IN',
-        amount: toMoney(amount),
-        reason: `Debt payment / ${customerName}`,
-        saleId: sale.id,
-      });
-    }
-
-    await tx
-      .update(sales)
-      .set({
-        paidAmount: toMoney(nextPaid),
-        balanceAmount: toMoney(nextBalance),
-        updatedAt: new Date(),
-      })
-      .where(eq(sales.id, sale.id));
-  });
+  } catch (error) {
+    return {
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Payment could not be saved.',
+    };
+  }
 
   revalidatePath('/debts');
   revalidatePath(`/debts/${sale.id}`);

@@ -1,14 +1,18 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { desc, eq } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+} from 'drizzle-orm';
 import { ArrowLeft } from 'lucide-react';
 import { db } from '@mamas-pride/db/client';
 import {
-  cashDrawerMovements,
   cashDrawers,
-  debtPayments,
   saleItems,
+  salePayments,
   sales,
+  users,
 } from '@mamas-pride/db/schema';
 import { requireUser } from '@/lib/auth/session';
 import { DebtPaymentForm } from './debt-payment-form';
@@ -24,14 +28,24 @@ type DebtDetailPageProps = {
 
 const PAGE_SIZE = 10;
 
-function money(value: string | number) {
-  return `RWF ${Number(value).toLocaleString('en-US')}`;
+function money(
+  value: string | number,
+) {
+  return `RWF ${Number(
+    value,
+  ).toLocaleString('en-US')}`;
 }
 
-function paymentName(value: string) {
-  const names: Record<string, string> = {
+function paymentName(
+  value: string,
+) {
+  const names: Record<
+    string,
+    string
+  > = {
     CASH: 'Cash',
-    MOBILE_MONEY: 'Mobile money',
+    MOBILE_MONEY:
+      'Mobile money',
     BANK: 'Bank',
     CARD: 'Card',
   };
@@ -39,35 +53,23 @@ function paymentName(value: string) {
   return names[value] || value;
 }
 
-
-function movementName(value: string) {
-  const names: Record<string, string> = {
-    CASH_SALE: 'Cash sale',
-    CUSTOMER_EXTRA_KEPT: 'Customer extra kept',
-    CASH_DEBT_PAYMENT: 'Cash debt payment',
-    CASH_ADDED: 'Cash added',
-    CASH_REMOVED: 'Cash removed',
-    CASH_DEPOSIT: 'Cash deposit',
-    CASH_EXPENSE: 'Cash expense',
-    OPENING_CASH: 'Opening cash',
-    CLOSING_COUNT: 'Closing count',
-    CASH_DIFFERENCE: 'Cash difference',
-  };
-
-  return names[value] || value;
-}
-
 function dateTime(value: Date) {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(value);
+  return new Intl.DateTimeFormat(
+    'en-US',
+    {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    },
+  ).format(value);
 }
 
-function buildLoadMoreHref(saleId: string, nextTake: number) {
+function buildLoadMoreHref(
+  saleId: string,
+  nextTake: number,
+) {
   return `/debts/${saleId}?take=${nextTake}`;
 }
 
@@ -75,291 +77,406 @@ export default async function DebtDetailPage({
   params,
   searchParams,
 }: DebtDetailPageProps) {
-  await requireUser();
+  const user =
+    await requireUser();
 
-  const { id } = await params;
-  const query = await searchParams;
-  const take = Math.max(PAGE_SIZE, Number(query?.take || PAGE_SIZE));
+  const { id } =
+    await params;
 
-  const [sale] = await db.select().from(sales).where(eq(sales.id, id)).limit(1);
+  const query =
+    await searchParams;
+
+  const take = Math.max(
+    PAGE_SIZE,
+    Number(
+      query?.take ||
+        PAGE_SIZE,
+    ),
+  );
+
+  const [sale] = await db
+    .select()
+    .from(sales)
+    .where(
+      eq(sales.id, id),
+    )
+    .limit(1);
 
   if (!sale) {
     notFound();
   }
 
-  const [items, openDrawer, payments, drawerMovements] = await Promise.all([
-    db.select().from(saleItems).where(eq(saleItems.saleId, sale.id)),
-    db.query.cashDrawers.findFirst({
-      where: eq(cashDrawers.status, 'OPEN'),
-    }),
+  const [
+    items,
+    openDrawer,
+    payments,
+  ] = await Promise.all([
     db
       .select()
-      .from(debtPayments)
-      .where(eq(debtPayments.saleId, sale.id))
-      .orderBy(desc(debtPayments.paidAt)),
+      .from(saleItems)
+      .where(
+        eq(
+          saleItems.saleId,
+          sale.id,
+        ),
+      ),
+
+    db.query.cashDrawers.findFirst(
+      {
+        where: eq(
+          cashDrawers.status,
+          'OPEN',
+        ),
+      },
+    ),
+
     db
-      .select()
-      .from(cashDrawerMovements)
-      .where(eq(cashDrawerMovements.saleId, sale.id))
-      .orderBy(desc(cashDrawerMovements.createdAt)),
+      .select({
+        id:
+          salePayments.id,
+        paymentMethod:
+          salePayments.paymentMethod,
+        amount:
+          salePayments.appliedAmount,
+        notes:
+          salePayments.notes,
+        paidAt:
+          salePayments.paidAt,
+        receivedByName:
+          users.name,
+      })
+      .from(salePayments)
+      .innerJoin(
+        users,
+        eq(
+          salePayments.receivedByUserId,
+          users.id,
+        ),
+      )
+      .where(
+        and(
+          eq(
+            salePayments.saleId,
+            sale.id,
+          ),
+          eq(
+            salePayments.paymentType,
+            'LATER_PAYMENT',
+          ),
+          eq(
+            salePayments.isActive,
+            true,
+          ),
+        ),
+      )
+      .orderBy(
+        desc(
+          salePayments.paidAt,
+        ),
+      ),
   ]);
 
-  const visiblePayments = payments.slice(0, take);
-  const hasMorePayments = payments.length > visiblePayments.length;
-  const isCleared = Number(sale.balanceAmount) <= 0;
-  const totalProfit = items.reduce((sum, item) => sum + Number(item.profitAmount), 0);
+  const visiblePayments =
+    payments.slice(
+      0,
+      take,
+    );
+
+  const hasMorePayments =
+    payments.length >
+    visiblePayments.length;
+
+  const laterPaymentsTotal =
+    payments.reduce(
+      (sum, payment) =>
+        sum +
+        Number(
+          payment.amount,
+        ),
+      0,
+    );
+
+  const paidAtSale =
+    Math.max(
+      0,
+      Number(
+        sale.paidAmount,
+      ) -
+        laterPaymentsTotal,
+    );
+
+  const isCleared =
+    Number(
+      sale.balanceAmount,
+    ) <= 0;
 
   return (
-    <section className="space-y-5">
-      <div className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222] sm:p-5">
-        <div className="flex flex-col gap-4 border-b border-neutral-100 pb-4 dark:border-[#343434] sm:flex-row sm:items-start sm:justify-between">
-          <div>
+    <section className="space-y-4">
+      <header className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
             <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[var(--primary)]">
-              Debt detail
+              {isCleared
+                ? 'Cleared sale'
+                : 'Unpaid sale'}
             </p>
-            <h2 className="mt-2 font-display text-3xl font-black tracking-tight text-[#222222] dark:text-[#F5F5F5]">
-              {sale.customerName || 'Walk-in customer'}
+
+            <h2 className="mt-1 font-display text-3xl font-black tracking-tight text-[var(--text)]">
+              {sale.customerName ||
+                'Customer'}
             </h2>
-            <p className="mt-2 text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">
-              {sale.customerPhone || 'No phone'} / {dateTime(sale.saleDate)} / {paymentName(sale.paymentMethod)}
+
+            <p className="mt-1 text-sm font-semibold text-[var(--muted)]">
+              {sale.customerPhone
+                ? `${sale.customerPhone} / `
+                : ''}
+              {dateTime(
+                sale.saleDate,
+              )}
             </p>
           </div>
 
-          <Link
-            href="/debts"
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-neutral-200 bg-white px-4 text-sm font-black text-[#222222] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to debts
-          </Link>
-        </div>
+          <div className="flex flex-wrap items-center gap-5 sm:justify-end">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[var(--muted)]">
+                {isCleared
+                  ? 'Status'
+                  : 'Still unpaid'}
+              </p>
 
-        <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <article className="rounded-2xl border border-neutral-200 bg-[#FAFAFC] p-3 dark:border-[#343434] dark:bg-[#161616]">
-            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[#6B7280] dark:text-[#A3A3A3]">
-              Sale total
-            </p>
-            <p className="mt-2 break-words text-lg font-black text-[#222222] dark:text-[#F5F5F5]">
-              {money(sale.totalAmount)}
-            </p>
-          </article>
-
-          <article className="rounded-2xl border border-neutral-200 bg-[#FAFAFC] p-3 dark:border-[#343434] dark:bg-[#161616]">
-            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[#6B7280] dark:text-[#A3A3A3]">
-              Already paid
-            </p>
-            <p className="mt-2 break-words text-lg font-black text-[#5F8A63] dark:text-[#79C27D]">
-              {money(sale.paidAmount)}
-            </p>
-          </article>
-
-          <article className="rounded-2xl border border-neutral-200 bg-[#FAFAFC] p-3 dark:border-[#343434] dark:bg-[#161616]">
-            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[#6B7280] dark:text-[#A3A3A3]">
-              Still unpaid
-            </p>
-            <p className="mt-2 break-words text-lg font-black text-[#F2A71B]">
-              {money(sale.balanceAmount)}
-            </p>
-          </article>
-
-          <article className="rounded-2xl border border-neutral-200 bg-[#FAFAFC] p-3 dark:border-[#343434] dark:bg-[#161616]">
-            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[#6B7280] dark:text-[#A3A3A3]">
-              Status
-            </p>
-            <p
-              className={
-                isCleared
-                  ? 'mt-2 text-lg font-black text-[#5F8A63] dark:text-[#79C27D]'
-                  : 'mt-2 text-lg font-black text-[#F2A71B]'
-              }
-            >
-              {isCleared ? 'Cleared' : 'Unpaid'}
-            </p>
-          </article>
-        </div>
-      </div>
-
-      <section className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-        <div className="space-y-4">
-          <article className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222] sm:p-5">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
-                  Sale items
-                </p>
-                <h3 className="mt-2 font-display text-2xl font-black text-[#222222] dark:text-[#F5F5F5]">
-                  What customer bought
-                </h3>
-              </div>
-
-              <Link
-                href={`/sales/${sale.id}`}
-                className="inline-flex h-10 items-center justify-center rounded-2xl border border-neutral-200 bg-white px-4 text-xs font-black text-[#222222] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
+              <p
+                className={
+                  isCleared
+                    ? 'mt-1 text-xl font-black text-[#5F8A63] dark:text-[#79C27D]'
+                    : 'mt-1 text-xl font-black text-[#F2A71B]'
+                }
               >
-                Open sale
-              </Link>
+                {isCleared
+                  ? 'Cleared'
+                  : money(
+                      sale.balanceAmount,
+                    )}
+              </p>
             </div>
 
-            <div className="mt-5 space-y-3">
-              {items.map((item) => (
+            <Link
+              href="/debts"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--border)] px-4 text-sm font-black text-[var(--text)] transition hover:border-[var(--primary)]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <div
+        className={
+          isCleared
+            ? 'space-y-4'
+            : 'grid gap-4 xl:grid-cols-[1fr_0.9fr]'
+        }
+      >
+        <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
+                Sale
+              </p>
+
+              <h3 className="mt-1 font-display text-xl font-black text-[var(--text)]">
+                What was bought
+              </h3>
+            </div>
+
+            <Link
+              href={`/sales/${sale.id}`}
+              className="inline-flex h-9 items-center rounded-lg border border-[var(--border)] px-3 text-xs font-black text-[var(--text)] transition hover:border-[var(--primary)]"
+            >
+              Open sale
+            </Link>
+          </div>
+
+          <div className="mt-4 divide-y divide-[var(--border)] border-y border-[var(--border)]">
+            {items.map(
+              (item) => (
                 <div
                   key={item.id}
-                  className="rounded-2xl border border-neutral-200 bg-[#FAFAFC] p-3 dark:border-[#343434] dark:bg-[#161616]"
+                  className="flex items-center justify-between gap-4 py-3"
                 >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="break-words font-black text-[#222222] dark:text-[#F5F5F5]">
-                        {item.itemName} x{item.quantity}
-                      </p>
-                      <p className="mt-1 text-xs font-bold text-[#6B7280] dark:text-[#A3A3A3]">
-                        Unit price {money(item.unitPrice)}
-                      </p>
-                    </div>
-                    <p className="shrink-0 text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-                      {money(item.lineTotal)}
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-black text-[var(--text)]">
+                      {
+                        item.itemName
+                      }{' '}
+                      x
+                      {
+                        item.quantity
+                      }
+                    </p>
+
+                    <p className="mt-0.5 text-xs font-semibold text-[var(--muted)]">
+                      {money(
+                        item.unitPrice,
+                      )}{' '}
+                      each
                     </p>
                   </div>
+
+                  <p className="shrink-0 text-sm font-black text-[var(--text)]">
+                    {money(
+                      item.lineTotal,
+                    )}
+                  </p>
                 </div>
-              ))}
-            </div>
-
-            <div className="mt-4 rounded-2xl border border-[#5F8A63]/30 bg-[#5F8A63]/10 px-4 py-3 text-sm font-black text-[#5F8A63] dark:text-[#79C27D]">
-              Profit on this sale: {money(totalProfit)}
-            </div>
-          </article>
-
-          <article className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222] sm:p-5">
-            <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
-              Payment history
-            </p>
-            <h3 className="mt-2 font-display text-2xl font-black text-[#222222] dark:text-[#F5F5F5]">
-              Later payments
-            </h3>
-            <p className="mt-1 text-sm font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
-              Money paid after the original sale.
-            </p>
-
-            {visiblePayments.length === 0 ? (
-              <p className="mt-5 rounded-2xl border border-dashed border-neutral-200 bg-[#FAFAFC] p-4 text-sm font-semibold text-[#6B7280] dark:border-[#343434] dark:bg-[#161616] dark:text-[#A3A3A3]">
-                No later payment recorded yet.
-              </p>
-            ) : (
-              <>
-                <div className="mt-5 divide-y divide-neutral-100 dark:divide-[#343434]">
-                  {visiblePayments.map((payment) => (
-                    <div key={payment.id} className="py-3">
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <p className="font-black text-[#222222] dark:text-[#F5F5F5]">
-                            {money(payment.amount)}
-                          </p>
-                          <p className="mt-1 text-xs font-semibold text-[#6B7280] dark:text-[#A3A3A3]">
-                            {paymentName(payment.paymentMethod)} / {dateTime(payment.paidAt)}
-                          </p>
-                        </div>
-
-                        <span className="shrink-0 rounded-full border border-[#5F8A63]/30 bg-[#5F8A63]/10 px-3 py-1 text-xs font-black text-[#5F8A63] dark:text-[#79C27D]">
-                          Paid
-                        </span>
-                      </div>
-
-                      {payment.notes ? (
-                        <p className="mt-2 break-words text-xs font-semibold leading-5 text-[#6B7280] dark:text-[#A3A3A3]">
-                          {payment.notes}
-                        </p>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-
-                {hasMorePayments ? (
-                  <div className="mt-4 flex justify-center">
-                    <Link
-                      href={buildLoadMoreHref(sale.id, take + PAGE_SIZE)}
-                      className="inline-flex h-11 items-center justify-center rounded-2xl border border-neutral-200 bg-white px-5 text-sm font-black text-[#222222] shadow-sm transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] dark:border-[#343434] dark:bg-[#161616] dark:text-[#F5F5F5]"
-                    >
-                      Load more payments
-                    </Link>
-                  </div>
-                ) : null}
-              </>
+              ),
             )}
-          </article>
-        </div>
+          </div>
 
-        <aside className="space-y-4">
-          <article className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222] sm:p-5">
+          <div className="mt-3 flex items-center justify-between gap-4 text-sm">
+            <span className="font-semibold text-[var(--muted)]">
+              Sale total
+            </span>
+
+            <strong className="font-black text-[var(--text)]">
+              {money(
+                sale.totalAmount,
+              )}
+            </strong>
+          </div>
+        </section>
+
+        {!isCleared ? (
+          <aside className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
             <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
               Record payment
             </p>
-            <h3 className="mt-2 font-display text-2xl font-black text-[#222222] dark:text-[#F5F5F5]">
-              Money paid later
-            </h3>
-            <p className="mt-1 text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">
-              Cash needs an open cash drawer. Mobile money, bank, and card do not enter the drawer.
-            </p>
 
-            <div className="mt-5">
-              {Number(sale.balanceAmount) > 0 ? (
-                <DebtPaymentForm
-                  saleId={sale.id}
-                  balanceAmount={sale.balanceAmount}
-                  hasOpenDrawer={Boolean(openDrawer)}
-                />
-              ) : (
-                <div className="rounded-2xl border border-[#5F8A63]/40 bg-[#5F8A63]/10 p-4 text-sm font-black text-[#5F8A63] dark:text-[#79C27D]">
-                  This debt is fully paid.
-                </div>
-              )}
+            <h3 className="mt-1 font-display text-xl font-black text-[var(--text)]">
+              Payment received
+            </h3>
+
+            <div className="mt-4">
+              <DebtPaymentForm
+                saleId={sale.id}
+                balanceAmount={
+                  sale.balanceAmount
+                }
+                hasOpenDrawer={Boolean(
+                  openDrawer,
+                )}
+              />
             </div>
-          </article>
+          </aside>
+        ) : null}
+      </div>
 
-          <article className="rounded-3xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-[#343434] dark:bg-[#222222] sm:p-5">
-            <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
-              Drawer trail
-            </p>
-            <h3 className="mt-2 font-display text-2xl font-black text-[#222222] dark:text-[#F5F5F5]">
-              Cash movements
-            </h3>
+      {paidAtSale > 0 ||
+      visiblePayments.length > 0 ? (
+        <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
+          <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
+            Payments
+          </p>
 
-            {drawerMovements.length === 0 ? (
-              <p className="mt-5 rounded-2xl border border-dashed border-neutral-200 bg-[#FAFAFC] p-4 text-sm font-semibold text-[#6B7280] dark:border-[#343434] dark:bg-[#161616] dark:text-[#A3A3A3]">
-                No cash drawer movement for this debt yet.
-              </p>
-            ) : (
-              <div className="mt-5 divide-y divide-neutral-100 dark:divide-[#343434]">
-                {drawerMovements.map((movement) => (
-                  <div key={movement.id} className="py-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-black text-[#222222] dark:text-[#F5F5F5]">
-                          {movementName(movement.movementType)}
-                        </p>
-                        <p className="mt-1 text-xs font-semibold leading-5 text-[#6B7280] dark:text-[#A3A3A3]">
-                          {movement.reason || 'No reason'} / {dateTime(movement.createdAt)}
-                        </p>
-                      </div>
+          <div className="mt-3 divide-y divide-[var(--border)]">
+            {paidAtSale > 0 ? (
+              <div className="flex items-start justify-between gap-4 py-3">
+                <div>
+                  <p className="text-xs font-black text-[var(--muted)]">
+                    Paid at sale
+                  </p>
 
-                      <p
-                        className={
-                          movement.direction === 'OUT'
-                            ? 'shrink-0 text-sm font-black text-[#E85D5D]'
-                            : movement.direction === 'IN'
-                              ? 'shrink-0 text-sm font-black text-[#5F8A63] dark:text-[#79C27D]'
-                              : 'shrink-0 text-sm font-black text-[#6B7280] dark:text-[#A3A3A3]'
-                        }
-                      >
-                        {movement.direction === 'OUT' ? '-' : movement.direction === 'IN' ? '+' : ''}
-                        {money(movement.amount)}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+                  <p className="mt-1 text-sm font-black text-[var(--text)]">
+                    {money(
+                      paidAtSale,
+                    )}
+                  </p>
+
+                  <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+                    {paymentName(
+                      sale.paymentMethod,
+                    )}{' '}
+                    /{' '}
+                    {dateTime(
+                      sale.saleDate,
+                    )}
+                  </p>
+                </div>
               </div>
+            ) : null}
+
+            {visiblePayments.map(
+              (payment) => (
+                <div
+                  key={
+                    payment.id
+                  }
+                  className="flex items-start justify-between gap-4 py-3"
+                >
+                  <div>
+                    <p className="text-xs font-black text-[var(--muted)]">
+                      Later payment
+                    </p>
+
+                    <p className="mt-1 text-sm font-black text-[var(--text)]">
+                      {money(
+                        payment.amount,
+                      )}
+                    </p>
+
+                    <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+                      {paymentName(
+                        payment.paymentMethod,
+                      )}{' '}
+                      /{' '}
+                      {
+                        payment.receivedByName
+                      }{' '}
+                      /{' '}
+                      {dateTime(
+                        payment.paidAt,
+                      )}
+                    </p>
+
+                    {payment.notes ? (
+                      <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+                        {
+                          payment.notes
+                        }
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <Link
+                    href={`/sales/${sale.id}/later-payment-fix/${payment.id}`}
+                    className="shrink-0 text-xs font-black text-[var(--primary)] hover:underline"
+                  >
+                    {user.role ===
+                    'OWNER'
+                      ? 'Fix payment mistake'
+                      : 'Ask owner to fix payment'}
+                  </Link>
+                </div>
+              ),
             )}
-          </article>
-        </aside>
-      </section>
+          </div>
+
+          {hasMorePayments ? (
+            <div className="mt-3 flex justify-center">
+              <Link
+                href={buildLoadMoreHref(
+                  sale.id,
+                  take +
+                    PAGE_SIZE,
+                )}
+                className="inline-flex h-9 items-center rounded-lg border border-[var(--border)] px-3 text-xs font-black text-[var(--text)]"
+              >
+                Load more
+              </Link>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
     </section>
   );
 }

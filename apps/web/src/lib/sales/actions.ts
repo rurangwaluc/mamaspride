@@ -1,6 +1,6 @@
 'use server';
 
-import { desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { db } from '@mamas-pride/db/client';
@@ -10,6 +10,7 @@ import {
   customers,
   products,
   saleItems,
+  salePayments,
   sales,
 } from '@mamas-pride/db/schema';
 import { saleFormSchema } from '@mamas-pride/validators/sale';
@@ -22,6 +23,7 @@ export type SaleState = {
 type SaleLine = {
   item: typeof products.$inferSelect;
   quantity: number;
+  baseUnitPrice: number;
   unitPrice: number;
   unitCost: number;
   lineTotal: number;
@@ -53,11 +55,23 @@ function getLinePrice(
   item: typeof products.$inferSelect,
   line: { unitPrice?: string },
 ) {
+  const enteredPrice =
+    moneyNumber(
+      line.unitPrice,
+    );
+
   if (item.itemType === 'SERVICE') {
-    return moneyNumber(line.unitPrice);
+    return enteredPrice;
   }
 
-  return getProductSellingPrice(item);
+  const normalPrice =
+    getProductSellingPrice(
+      item,
+    );
+
+  return enteredPrice > 0
+    ? enteredPrice
+    : normalPrice;
 }
 
 function validateProductPrice(item: typeof products.$inferSelect) {
@@ -90,11 +104,11 @@ function validatePayment({
   const paidAmount = amountReceived - changeReturned - extraKept;
 
   if (paidAmount < 0) {
-    throw new Error('Change returned and extra kept cannot be more than amount received.');
+    throw new Error('Returned money and extra kept cannot be more than amount received.');
   }
 
   if (paidAmount > totalAmount) {
-    throw new Error('Choose how much change was returned or how much extra was kept.');
+    throw new Error('Choose how much was returned or how much extra was kept.');
   }
 
   const balanceAmount = totalAmount - paidAmount;
@@ -108,7 +122,7 @@ function validatePayment({
     const allocatedOverAmount = changeReturned + extraKept;
 
     if (Number(allocatedOverAmount.toFixed(2)) !== Number(overAmount.toFixed(2))) {
-      throw new Error('Split the extra money between change returned and extra kept.');
+      throw new Error('Account for all extra money between returned money and extra kept.');
     }
   }
 
@@ -120,6 +134,92 @@ function validatePayment({
     paidAmount,
     balanceAmount,
   };
+}
+
+function applyDiscountToProfit(
+  lines: SaleLine[],
+  discountAmount: number,
+) {
+  if (discountAmount <= 0) {
+    return lines;
+  }
+
+  const subtotalAmount =
+    lines.reduce(
+      (sum, line) =>
+        sum +
+        line.lineTotal,
+      0,
+    );
+
+  if (subtotalAmount <= 0) {
+    return lines;
+  }
+
+  const subtotalCents =
+    Math.round(
+      subtotalAmount * 100,
+    );
+
+  const discountCents =
+    Math.round(
+      discountAmount * 100,
+    );
+
+  let allocatedCents = 0;
+
+  return lines.map(
+    (line, index) => {
+      const isLast =
+        index ===
+        lines.length - 1;
+
+      let lineDiscountCents: number;
+
+      if (isLast) {
+        lineDiscountCents =
+          discountCents -
+          allocatedCents;
+      } else {
+        const lineTotalCents =
+          Math.round(
+            line.lineTotal *
+              100,
+          );
+
+        const proportional =
+          Math.round(
+            (discountCents *
+              lineTotalCents) /
+              subtotalCents,
+          );
+
+        lineDiscountCents =
+          Math.max(
+            0,
+            Math.min(
+              proportional,
+              discountCents -
+                allocatedCents,
+            ),
+          );
+      }
+
+      allocatedCents +=
+        lineDiscountCents;
+
+      const lineDiscount =
+        lineDiscountCents /
+        100;
+
+      return {
+        ...line,
+        profitAmount:
+          line.profitAmount -
+          lineDiscount,
+      };
+    },
+  );
 }
 
 export async function createSaleAction(
@@ -144,6 +244,8 @@ export async function createSaleAction(
     newCustomerName: formData.get('newCustomerName') || undefined,
     newCustomerPhone: formData.get('newCustomerPhone') || undefined,
     paymentMethod: formData.get('paymentMethod'),
+    discountAmount: formData.get('discountAmount') || '0',
+    discountReason: formData.get('discountReason') || undefined,
     amountReceived: formData.get('amountReceived') || '0',
     changeReturned: formData.get('changeReturned') || '0',
     extraKept: formData.get('extraKept') || '0',
@@ -172,7 +274,23 @@ export async function createSaleAction(
 
   const uniqueIds = [...new Set(parsed.data.items.map((item) => item.productId))];
   const sellableItems =
-    uniqueIds.length > 0 ? await db.select().from(products).where(inArray(products.id, uniqueIds)) : [];
+    uniqueIds.length > 0
+      ? await db
+          .select()
+          .from(products)
+          .where(
+            and(
+              inArray(
+                products.id,
+                uniqueIds,
+              ),
+              eq(
+                products.itemType,
+                'PRODUCT',
+              ),
+            ),
+          )
+      : [];
 
   if (sellableItems.length !== uniqueIds.length) {
     return {
@@ -190,21 +308,66 @@ export async function createSaleAction(
 
       validateProductPrice(item);
 
-      const unitPrice = getLinePrice(item, {
-        unitPrice: line.unitPrice,
-      });
+      const baseUnitPrice =
+        getProductSellingPrice(
+          item,
+        );
+
+      const unitPrice =
+        getLinePrice(
+          item,
+          {
+            unitPrice:
+              line.unitPrice,
+          },
+        );
 
       if (unitPrice <= 0) {
-        throw new Error(`Enter the price for ${item.name}.`);
+        throw new Error(
+          `Enter the price for ${item.name}.`,
+        );
       }
 
-      const unitCost = item.itemType === 'PRODUCT' ? getProductCost(item) : 0;
-      const lineTotal = unitPrice * line.quantity;
-      const profitAmount = (unitPrice - unitCost) * line.quantity;
+      /*
+       * Lower negotiated prices must use the existing
+       * Discount flow so the reduction and reason stay
+       * visible in the sale history.
+       */
+      if (
+        item.itemType === 'PRODUCT' &&
+        Number(
+          unitPrice.toFixed(2),
+        ) <
+          Number(
+            baseUnitPrice.toFixed(2),
+          )
+      ) {
+        throw new Error(
+          `Use Add discount to sell ${item.name} below its normal price.`,
+        );
+      }
+
+      const unitCost =
+        item.itemType === 'PRODUCT'
+          ? getProductCost(
+              item,
+            )
+          : 0;
+
+      const lineTotal =
+        unitPrice *
+        line.quantity;
+
+      const profitAmount =
+        (unitPrice -
+          unitCost) *
+        line.quantity;
 
       return {
         item,
-        quantity: line.quantity,
+        quantity:
+          line.quantity,
+        baseUnitPrice,
         unitPrice,
         unitCost,
         lineTotal,
@@ -234,11 +397,70 @@ export async function createSaleAction(
       }
     }
 
-    const totalAmount = lines.reduce((sum, line) => sum + line.lineTotal, 0);
+    const subtotalAmount =
+      lines.reduce(
+        (sum, line) =>
+          sum +
+          line.lineTotal,
+        0,
+      );
+
+    const discountAmount =
+      moneyNumber(
+        parsed.data
+          .discountAmount,
+      );
+
+    const discountReason =
+      cleanOptional(
+        parsed.data
+          .discountReason,
+      );
+
+    if (discountAmount < 0) {
+      throw new Error(
+        'Discount cannot be below zero.',
+      );
+    }
+
+    if (
+      discountAmount >
+      subtotalAmount
+    ) {
+      throw new Error(
+        'Discount cannot be more than the sale subtotal.',
+      );
+    }
+
+    if (
+      discountAmount > 0 &&
+      !discountReason
+    ) {
+      throw new Error(
+        'Enter why the discount was given.',
+      );
+    }
+
+    const totalAmount =
+      Number(
+        (
+          subtotalAmount -
+          discountAmount
+        ).toFixed(2),
+      );
+
+    const discountedLines =
+      applyDiscountToProfit(
+        lines,
+        discountAmount,
+      );
+
     const amountReceived = moneyNumber(parsed.data.amountReceived);
     const changeReturned = moneyNumber(parsed.data.changeReturned);
     const extraKept = moneyNumber(parsed.data.extraKept);
-    const extraReason = cleanOptional(parsed.data.extraReason);
+    const extraReason = cleanOptional(
+      parsed.data.extraReason,
+    );
 
     const { paidAmount, balanceAmount } = validatePayment({
       totalAmount,
@@ -315,6 +537,16 @@ export async function createSaleAction(
           customerName,
           customerPhone,
           paymentMethod: parsed.data.paymentMethod,
+          subtotalAmount: toMoney(subtotalAmount),
+          discountAmount: toMoney(discountAmount),
+          discountReason:
+            discountAmount > 0
+              ? discountReason
+              : null,
+          discountGivenByUserId:
+            discountAmount > 0
+              ? user.id
+              : null,
           totalAmount: toMoney(totalAmount),
           paidAmount: toMoney(paidAmount),
           amountReceived: toMoney(amountReceived),
@@ -324,16 +556,82 @@ export async function createSaleAction(
           extraReason,
           notes: cleanOptional(parsed.data.notes),
         })
-        .returning({ id: sales.id });
+        .returning({
+          id: sales.id,
+          saleDate: sales.saleDate,
+          createdAt: sales.createdAt,
+        });
+
+      /*
+       * Permanent payment history.
+       *
+       * A fully unpaid sale has no payment event yet,
+       * so do not create a zero-money ledger row.
+       */
+      if (amountReceived > 0) {
+        await tx
+          .insert(salePayments)
+          .values({
+            saleId: sale.id,
+            receivedByUserId:
+              user.id,
+            paymentType:
+              'AT_SALE',
+            paymentMethod:
+              parsed.data
+                .paymentMethod,
+            receivedAmount:
+              toMoney(
+                amountReceived,
+              ),
+            appliedAmount:
+              toMoney(
+                paidAmount,
+              ),
+            returnedAmount:
+              toMoney(
+                changeReturned,
+              ),
+            returnMethod:
+              changeReturned > 0
+                ? parsed.data
+                    .paymentMethod
+                : null,
+            extraKeptAmount:
+              toMoney(
+                extraKept,
+              ),
+            extraReason:
+              extraKept > 0
+                ? extraReason
+                : null,
+            paidAt:
+              sale.saleDate,
+            createdAt:
+              sale.createdAt,
+          });
+      }
 
       await tx.insert(saleItems).values(
-        lines.map((line) => ({
+        discountedLines.map((line) => ({
           saleId: sale.id,
           productId: line.item.id,
           itemName: line.item.name,
           itemType: line.item.itemType,
           quantity: line.quantity,
-          unitPrice: toMoney(line.unitPrice),
+          baseUnitPrice:
+            toMoney(
+              line.baseUnitPrice,
+            ),
+          unitPrice:
+            toMoney(
+              line.unitPrice,
+            ),
+          priceAdjustedByUserId:
+            line.unitPrice >
+            line.baseUnitPrice
+              ? user.id
+              : null,
           unitCost: toMoney(line.unitCost),
           lineTotal: toMoney(line.lineTotal),
           profitAmount: toMoney(line.profitAmount),

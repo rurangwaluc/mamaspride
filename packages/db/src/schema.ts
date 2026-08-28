@@ -1,7 +1,9 @@
 import { relations } from 'drizzle-orm';
 import {
+  boolean,
   date,
   integer,
+  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -16,7 +18,18 @@ export const userStatusEnum = pgEnum('user_status', ['ACTIVE', 'DISABLED']);
 export const productStatusEnum = pgEnum('product_status', ['ACTIVE', 'ARCHIVED']);
 export const itemTypeEnum = pgEnum('item_type', ['PRODUCT', 'SERVICE']);
 export const paymentMethodEnum = pgEnum('payment_method', ['CASH', 'MOBILE_MONEY', 'BANK', 'CARD']);
+
+export const salePaymentTypeEnum = pgEnum(
+  'sale_payment_type',
+  ['AT_SALE', 'LATER_PAYMENT'],
+);
 export const customerStatusEnum = pgEnum('customer_status', ['ACTIVE', 'ARCHIVED']);
+
+export const correctionStatusEnum = pgEnum(
+  'correction_status',
+  ['PENDING', 'APPLIED', 'REJECTED'],
+);
+
 export const cashDrawerStatusEnum = pgEnum('cash_drawer_status', ['OPEN', 'CLOSED']);
 export const cashDrawerMovementTypeEnum = pgEnum('cash_drawer_movement_type', [
   'OPENING_CASH',
@@ -26,7 +39,9 @@ export const cashDrawerMovementTypeEnum = pgEnum('cash_drawer_movement_type', [
   'CASH_REMOVED',
   'CASH_DEPOSIT',
   'CASH_EXPENSE',
+  'EXPENSE_CORRECTION',
   'CASH_DEBT_PAYMENT',
+  'PAYMENT_CORRECTION',
   'CLOSING_COUNT',
   'CASH_DIFFERENCE',
 ]);
@@ -88,7 +103,8 @@ export const products = pgTable('products', {
   itemType: itemTypeEnum('item_type').notNull().default('PRODUCT'),
   name: varchar('name', { length: 180 }).notNull(),
   category: varchar('category', { length: 120 }).notNull(),
-  customerType: varchar('customer_type', { length: 40 }).notNull().default('Women'),
+  customerType: varchar('customer_type', { length: 40 }).notNull().default('Unisex'),
+  ageStage: varchar('age_stage', { length: 60 }),
   size: varchar('size', { length: 60 }),
   color: varchar('color', { length: 80 }),
   unit: varchar('unit', { length: 40 }).notNull().default('piece'),
@@ -113,6 +129,11 @@ export const sales = pgTable('sales', {
   customerName: varchar('customer_name', { length: 160 }),
   customerPhone: varchar('customer_phone', { length: 40 }),
   paymentMethod: paymentMethodEnum('payment_method').notNull().default('CASH'),
+  subtotalAmount: numeric('subtotal_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  discountAmount: numeric('discount_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  discountReason: text('discount_reason'),
+  discountGivenByUserId: uuid('discount_given_by_user_id')
+    .references(() => users.id, { onDelete: 'restrict' }),
   totalAmount: numeric('total_amount', { precision: 12, scale: 2 }).notNull().default('0'),
   paidAmount: numeric('paid_amount', { precision: 12, scale: 2 }).notNull().default('0'),
   amountReceived: numeric('amount_received', { precision: 12, scale: 2 }).notNull().default('0'),
@@ -138,7 +159,35 @@ export const saleItems = pgTable('sale_items', {
   itemType: itemTypeEnum('item_type').notNull(),
   quantity: integer('quantity').notNull().default(1),
   priceType: varchar('price_type', { length: 40 }).notNull().default('RETAIL'),
-  unitPrice: numeric('unit_price', { precision: 12, scale: 2 }).notNull().default('0'),
+
+  /*
+   * Snapshot of the product's normal selling price
+   * when this sale happened.
+   */
+  baseUnitPrice: numeric('base_unit_price', {
+    precision: 12,
+    scale: 2,
+  })
+    .notNull()
+    .default('0'),
+
+  /*
+   * Actual agreed selling price used for this sale.
+   */
+  unitPrice: numeric('unit_price', {
+    precision: 12,
+    scale: 2,
+  })
+    .notNull()
+    .default('0'),
+
+  /*
+   * Set only when the agreed selling price is above
+   * the product's normal selling price.
+   */
+  priceAdjustedByUserId: uuid('price_adjusted_by_user_id')
+    .references(() => users.id, { onDelete: 'restrict' }),
+
   unitCost: numeric('unit_cost', { precision: 12, scale: 2 }).notNull().default('0'),
   lineTotal: numeric('line_total', { precision: 12, scale: 2 }).notNull().default('0'),
   profitAmount: numeric('profit_amount', { precision: 12, scale: 2 }).notNull().default('0'),
@@ -150,6 +199,9 @@ export const debtPayments = pgTable('debt_payments', {
   saleId: uuid('sale_id')
     .notNull()
     .references(() => sales.id, { onDelete: 'cascade' }),
+  receivedByUserId: uuid('received_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
   paymentMethod: paymentMethodEnum('payment_method').notNull().default('CASH'),
   amount: numeric('amount', { precision: 12, scale: 2 }).notNull().default('0'),
   notes: text('notes'),
@@ -157,11 +209,109 @@ export const debtPayments = pgTable('debt_payments', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const salePayments = pgTable('sale_payments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+
+  saleId: uuid('sale_id')
+    .notNull()
+    .references(() => sales.id, { onDelete: 'cascade' }),
+
+  /*
+   * Nullable only because the old sales table did not
+   * record who received the original at-sale payment.
+   * All new payment writes must supply this value.
+   */
+  receivedByUserId: uuid('received_by_user_id')
+    .references(() => users.id, { onDelete: 'restrict' }),
+
+  /*
+   * Temporary link while debt_payments is being replaced
+   * by this unified ledger. It also makes legacy backfill
+   * idempotent and traceable.
+   */
+  sourceDebtPaymentId: uuid('source_debt_payment_id')
+    .unique()
+    .references(() => debtPayments.id, { onDelete: 'set null' }),
+
+  paymentType: salePaymentTypeEnum('payment_type')
+    .notNull()
+    .default('AT_SALE'),
+
+  /*
+   * A corrected payment keeps its original row for history.
+   * Only active payment rows contribute to current money.
+   */
+  isActive: boolean('is_active')
+    .notNull()
+    .default(true),
+
+  replacedAt: timestamp('replaced_at', {
+    withTimezone: true,
+  }),
+
+  replacedByUserId: uuid('replaced_by_user_id')
+    .references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+
+  paymentMethod: paymentMethodEnum('payment_method')
+    .notNull()
+    .default('CASH'),
+
+  receivedAmount: numeric('received_amount', {
+    precision: 12,
+    scale: 2,
+  })
+    .notNull()
+    .default('0'),
+
+  appliedAmount: numeric('applied_amount', {
+    precision: 12,
+    scale: 2,
+  })
+    .notNull()
+    .default('0'),
+
+  returnedAmount: numeric('returned_amount', {
+    precision: 12,
+    scale: 2,
+  })
+    .notNull()
+    .default('0'),
+
+  returnMethod: paymentMethodEnum('return_method'),
+
+  extraKeptAmount: numeric('extra_kept_amount', {
+    precision: 12,
+    scale: 2,
+  })
+    .notNull()
+    .default('0'),
+
+  extraReason: text('extra_reason'),
+  notes: text('notes'),
+
+  paidAt: timestamp('paid_at', {
+    withTimezone: true,
+  })
+    .defaultNow()
+    .notNull(),
+
+  createdAt: timestamp('created_at', {
+    withTimezone: true,
+  })
+    .defaultNow()
+    .notNull(),
+});
+
 export const stockArrivals = pgTable('stock_arrivals', {
   id: uuid('id').defaultRandom().primaryKey(),
   productId: uuid('product_id')
     .notNull()
     .references(() => products.id, { onDelete: 'restrict' }),
+  receivedByUserId: uuid('received_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
   productName: varchar('product_name', { length: 180 }).notNull(),
   quantityReceived: integer('quantity_received').notNull(),
   buyingPrice: numeric('buying_price', { precision: 12, scale: 2 }).notNull().default('0'),
@@ -176,6 +326,11 @@ export const stockArrivals = pgTable('stock_arrivals', {
 
 export const expenses = pgTable('expenses', {
   id: uuid('id').defaultRandom().primaryKey(),
+
+  recordedByUserId: uuid('recorded_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+
   name: varchar('name', { length: 180 }).notNull(),
   category: varchar('category', { length: 120 }).notNull().default('Other'),
   amount: numeric('amount', { precision: 12, scale: 2 }).notNull().default('0'),
@@ -204,6 +359,52 @@ export const moneyAdditions = pgTable('money_additions', {
   addedAt: timestamp('added_at', { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const corrections = pgTable('corrections', {
+  id: uuid('id').defaultRandom().primaryKey(),
+
+  targetType: varchar('target_type', { length: 60 }).notNull(),
+  targetId: uuid('target_id').notNull(),
+  targetLabel: varchar('target_label', { length: 180 }).notNull(),
+
+  requestedByUserId: uuid('requested_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+
+  reviewedByUserId: uuid('reviewed_by_user_id')
+    .references(() => users.id, { onDelete: 'set null' }),
+
+  status: correctionStatusEnum('status')
+    .notNull()
+    .default('PENDING'),
+
+  beforeValues: jsonb('before_values')
+    .$type<Record<string, unknown>>()
+    .notNull(),
+
+  afterValues: jsonb('after_values')
+    .$type<Record<string, unknown>>()
+    .notNull(),
+
+  reason: text('reason').notNull(),
+  reviewNote: text('review_note'),
+
+  requestedAt: timestamp('requested_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  appliedAt: timestamp('applied_at', { withTimezone: true }),
+
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
 
 export const cashDrawers = pgTable('cash_drawers', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -250,6 +451,17 @@ export const cashDrawerMovements = pgTable('cash_drawer_movements', {
 
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(sessions),
+  stockArrivals: many(stockArrivals),
+  receivedDebtPayments: many(debtPayments),
+  receivedSalePayments: many(salePayments),
+
+  requestedCorrections: many(corrections, {
+    relationName: 'correction_requested_by',
+  }),
+
+  reviewedCorrections: many(corrections, {
+    relationName: 'correction_reviewed_by',
+  }),
 }));
 
 export const sessionsRelations = relations(sessions, ({ one }) => ({
@@ -275,6 +487,7 @@ export const salesRelations = relations(sales, ({ one, many }) => ({
   }),
   items: many(saleItems),
   debtPayments: many(debtPayments),
+  payments: many(salePayments),
 }));
 
 export const saleItemsRelations = relations(saleItems, ({ one }) => ({
@@ -293,14 +506,61 @@ export const debtPaymentsRelations = relations(debtPayments, ({ one }) => ({
     fields: [debtPayments.saleId],
     references: [sales.id],
   }),
+  receivedBy: one(users, {
+    fields: [debtPayments.receivedByUserId],
+    references: [users.id],
+  }),
 }));
+
+export const salePaymentsRelations = relations(
+  salePayments,
+  ({ one }) => ({
+    sale: one(sales, {
+      fields: [salePayments.saleId],
+      references: [sales.id],
+    }),
+
+    receivedBy: one(users, {
+      fields: [salePayments.receivedByUserId],
+      references: [users.id],
+    }),
+
+    sourceDebtPayment: one(debtPayments, {
+      fields: [
+        salePayments.sourceDebtPaymentId,
+      ],
+      references: [
+        debtPayments.id,
+      ],
+    }),
+  }),
+);
 
 export const stockArrivalsRelations = relations(stockArrivals, ({ one }) => ({
   product: one(products, {
     fields: [stockArrivals.productId],
     references: [products.id],
   }),
+  receivedBy: one(users, {
+    fields: [stockArrivals.receivedByUserId],
+    references: [users.id],
+  }),
 }));
+
+export const correctionsRelations = relations(corrections, ({ one }) => ({
+  requestedBy: one(users, {
+    fields: [corrections.requestedByUserId],
+    references: [users.id],
+    relationName: 'correction_requested_by',
+  }),
+
+  reviewedBy: one(users, {
+    fields: [corrections.reviewedByUserId],
+    references: [users.id],
+    relationName: 'correction_reviewed_by',
+  }),
+}));
+
 
 export const cashDrawersRelations = relations(cashDrawers, ({ one, many }) => ({
   openedBy: one(users, {
@@ -361,6 +621,9 @@ export type NewSaleItem = typeof saleItems.$inferInsert;
 export type DebtPayment = typeof debtPayments.$inferSelect;
 export type NewDebtPayment = typeof debtPayments.$inferInsert;
 
+export type SalePayment = typeof salePayments.$inferSelect;
+export type NewSalePayment = typeof salePayments.$inferInsert;
+
 export type StockArrival = typeof stockArrivals.$inferSelect;
 export type NewStockArrival = typeof stockArrivals.$inferInsert;
 
@@ -372,6 +635,10 @@ export type NewMoneyTransfer = typeof moneyTransfers.$inferInsert;
 
 export type MoneyAddition = typeof moneyAdditions.$inferSelect;
 export type NewMoneyAddition = typeof moneyAdditions.$inferInsert;
+
+
+export type Correction = typeof corrections.$inferSelect;
+export type NewCorrection = typeof corrections.$inferInsert;
 
 
 export type CashDrawer = typeof cashDrawers.$inferSelect;
