@@ -1,50 +1,92 @@
 'use client';
 
-import { Download, RefreshCw, Smartphone } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  Download,
+  RefreshCw,
+} from 'lucide-react';
+import {
+  useEffect,
+  useState,
+} from 'react';
 
-type InstallPromptEvent = Event & {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{
-    outcome: 'accepted' | 'dismissed';
-  }>;
-};
+type InstallPromptEvent =
+  Event & {
+    prompt: () => Promise<void>;
+    userChoice: Promise<{
+      outcome:
+        | 'accepted'
+        | 'dismissed';
+    }>;
+  };
 
 function detectInstalledMode() {
-  if (typeof window === 'undefined') {
+  if (
+    typeof window ===
+    'undefined'
+  ) {
     return false;
   }
 
-  const navigatorWithStandalone = window.navigator as Navigator & {
-    standalone?: boolean;
-  };
+  const navigatorWithStandalone =
+    window.navigator as Navigator & {
+      standalone?: boolean;
+    };
 
   return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    navigatorWithStandalone.standalone === true
+    window.matchMedia(
+      '(display-mode: standalone)',
+    ).matches ||
+    navigatorWithStandalone.standalone ===
+      true
   );
 }
 
 export function InstallAppCard() {
-  const [installPrompt, setInstallPrompt] =
-    useState<InstallPromptEvent | null>(null);
+  const [
+    installPrompt,
+    setInstallPrompt,
+  ] =
+    useState<InstallPromptEvent | null>(
+      null,
+    );
 
-  const [isInstalled, setIsInstalled] = useState(detectInstalledMode);
-  const [updateReady, setUpdateReady] = useState(false);
+  const [
+    isInstalled,
+    setIsInstalled,
+  ] = useState(
+    detectInstalledMode,
+  );
+
+  const [
+    updateReady,
+    setUpdateReady,
+  ] = useState(false);
 
   useEffect(() => {
-    function handleInstallPrompt(event: Event) {
+    function handleInstallPrompt(
+      event: Event,
+    ) {
       event.preventDefault();
-      setInstallPrompt(event as InstallPromptEvent);
+
+      setInstallPrompt(
+        event as InstallPromptEvent,
+      );
     }
 
     function handleInstalled() {
-      setIsInstalled(true);
-      setInstallPrompt(null);
+      setIsInstalled(
+        true,
+      );
+
+      setInstallPrompt(
+        null,
+      );
     }
 
     function handleUpdate() {
-      setUpdateReady(true);
+      setUpdateReady(
+        true,
+      );
     }
 
     window.addEventListener(
@@ -87,78 +129,81 @@ export function InstallAppCard() {
 
     await installPrompt.prompt();
 
-    const result = await installPrompt.userChoice;
+    const result =
+      await installPrompt.userChoice;
 
-    if (result.outcome === 'accepted') {
-      setInstallPrompt(null);
+    if (
+      result.outcome ===
+      'accepted'
+    ) {
+      setInstallPrompt(
+        null,
+      );
     }
   }
 
   return (
-    <section className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-[#343434] dark:bg-[#222222] sm:p-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--primary-soft)] text-[var(--primary)]">
-            <Smartphone
-              className="h-5 w-5"
-              aria-hidden="true"
-            />
-          </div>
+    <section className="w-full">
+      <div className="flex max-w-5xl flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
+            App access
+          </p>
 
-          <div>
-            <p className="text-[11px] font-black uppercase tracking-[0.16em] text-[var(--primary)]">
-              Boutique app
-            </p>
+          <h2 className="mt-1 font-display text-2xl font-black tracking-tight text-[#222222] dark:text-[#F5F5F5]">
+            Install Mama&apos;s Pride Boutique
+          </h2>
 
-            <h3 className="mt-1 text-2xl font-black tracking-tight text-[#222222] dark:text-[#F5F5F5]">
-              Install Mama&apos;s Pride Boutique
-            </h3>
-
-            <p className="mt-1 max-w-2xl text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">
-              Add the system to this phone or computer for quick access.
-              Internet is still required for sales and business records.
-            </p>
-          </div>
+          <p className="mt-1 max-w-2xl text-sm font-semibold leading-6 text-[#6B7280] dark:text-[#A3A3A3]">
+            Add the system to this phone or computer for quicker access.
+            Internet is still required for sales and business records.
+          </p>
         </div>
 
         {isInstalled ? (
-          <span className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--success)] px-4 text-xs font-black text-[var(--success)]">
+          <span className="shrink-0 text-sm font-black text-[#5F8A63] dark:text-[#79C27D]">
             Installed
           </span>
         ) : installPrompt ? (
           <button
             type="button"
-            onClick={installApp}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-5 text-xs font-black text-white transition hover:bg-[var(--primary-strong)]"
+            onClick={
+              installApp
+            }
+            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-5 text-sm font-black text-white transition hover:bg-[var(--primary-strong)]"
           >
             <Download
               className="h-4 w-4"
               aria-hidden="true"
             />
+
             Install app
           </button>
         ) : (
-          <span className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-center text-xs font-black text-[var(--muted)]">
+          <span className="shrink-0 text-sm font-bold text-[#6B7280] dark:text-[#A3A3A3]">
             Use browser menu to install
           </span>
         )}
       </div>
 
       {updateReady ? (
-        <div className="mt-4 flex flex-col gap-3 border-t border-neutral-100 pt-4 dark:border-[#343434] sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm font-bold text-[var(--text)]">
-            A newer version of Mama’s Pride Boutique is ready.
+        <div className="mt-4 flex max-w-5xl flex-col gap-3 border-t border-neutral-100 pt-4 dark:border-[#343434] sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm font-bold text-[#222222] dark:text-[#F5F5F5]">
+            A newer version of Mama&apos;s Pride Boutique is ready.
           </p>
 
           <button
             type="button"
-            onClick={() => window.location.reload()}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-4 text-xs font-black text-[var(--text)]"
+            onClick={() =>
+              window.location.reload()
+            }
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-neutral-200 px-4 text-sm font-black text-[#222222] dark:border-[#343434] dark:text-[#F5F5F5]"
           >
             <RefreshCw
               className="h-4 w-4"
               aria-hidden="true"
             />
+
             Refresh now
           </button>
         </div>

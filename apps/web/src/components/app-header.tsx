@@ -20,7 +20,7 @@ function getPageName(pathname: string) {
   }
 
   if (pathname === '/settings') {
-    return { eyebrow: 'Settings', title: 'Business settings' };
+    return { eyebrow: 'Settings', title: 'Settings' };
   }
 
   if (pathname === '/products/new') {
