@@ -1,25 +1,56 @@
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import { db } from '@mamas-pride/db/client';
 import {
-  cashDrawerMovements,
-  cashDrawers,
-  salePayments,
   expenses,
-  products,
   saleItems,
+  salePayments,
   sales,
 } from '@mamas-pride/db/schema';
 
-export type ReportRange = 'day' | 'week' | 'month';
+export const KIGALI_TIME_ZONE = 'Africa/Kigali';
+
+const KIGALI_UTC_OFFSET = '+02:00';
+
+const PAYMENT_METHODS = [
+  'CASH',
+  'MOBILE_MONEY',
+  'BANK',
+  'CARD',
+] as const;
+
+export type ReportPreset =
+  | 'today'
+  | 'yesterday'
+  | 'week'
+  | 'month'
+  | 'custom';
+
+export type ReportInput = {
+  preset?: string | null;
+  fromDate?: string | null;
+  fromTime?: string | null;
+  toDate?: string | null;
+  toTime?: string | null;
+};
+
+export type ReportFilters = {
+  preset: ReportPreset;
+  fromDate: string;
+  fromTime: string;
+  toDate: string;
+  toTime: string;
+};
 
 export function money(value: string | number) {
-  return `RWF ${Number(value).toLocaleString('en-US')}`;
+  return `RWF ${Number(value).toLocaleString('en-US', {
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 export function paymentName(value: string) {
   const names: Record<string, string> = {
     CASH: 'Cash',
-    MOBILE_MONEY: 'Mobile money',
+    MOBILE_MONEY: 'Mobile Money',
     BANK: 'Bank',
     CARD: 'Card',
   };
@@ -27,186 +58,408 @@ export function paymentName(value: string) {
   return names[value] || value;
 }
 
-export function getTodayInputDate() {
-  return new Date().toISOString().slice(0, 10);
+function kigaliNowParts() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: KIGALI_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value || '';
+
+  return {
+    year: value('year'),
+    month: value('month'),
+    day: value('day'),
+    hour: value('hour'),
+    minute: value('minute'),
+  };
 }
 
-export function cleanReportDate(value: string | undefined | null) {
+export function getTodayInputDate() {
+  const now = kigaliNowParts();
+  return `${now.year}-${now.month}-${now.day}`;
+}
+
+export function getCurrentKigaliTime() {
+  const now = kigaliNowParts();
+  return `${now.hour}:${now.minute}`;
+}
+
+function isValidDate(value: string | undefined | null) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return getTodayInputDate();
+    return false;
   }
 
-  return value;
+  const [year, month, day] = value.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
 }
 
-export function cleanReportRange(value: string | undefined | null): ReportRange {
-  if (value === 'week' || value === 'month' || value === 'day') {
+function isValidTime(value: string | undefined | null) {
+  if (!value || !/^\d{2}:\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const [hour, minute] = value.split(':').map(Number);
+
+  return (
+    Number.isInteger(hour) &&
+    Number.isInteger(minute) &&
+    hour >= 0 &&
+    hour <= 23 &&
+    minute >= 0 &&
+    minute <= 59
+  );
+}
+
+export function cleanReportPreset(
+  value: string | undefined | null,
+): ReportPreset {
+  if (
+    value === 'today' ||
+    value === 'yesterday' ||
+    value === 'week' ||
+    value === 'month' ||
+    value === 'custom'
+  ) {
     return value;
   }
 
-  return 'day';
+  return 'today';
+}
+
+export function cleanReportDate(
+  value: string | undefined | null,
+  fallback = getTodayInputDate(),
+) {
+  return isValidDate(value) ? value! : fallback;
+}
+
+export function cleanReportTime(
+  value: string | undefined | null,
+  fallback: string,
+) {
+  return isValidTime(value) ? value! : fallback;
+}
+
+function shiftDate(value: string, days: number) {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  date.setUTCDate(date.getUTCDate() + days);
+
+  return date.toISOString().slice(0, 10);
+}
+
+function getWeekStartDate(value: string) {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const weekday = date.getUTCDay();
+  const difference = weekday === 0 ? -6 : 1 - weekday;
+
+  return shiftDate(value, difference);
+}
+
+function getMonthStartDate(value: string) {
+  return `${value.slice(0, 7)}-01`;
+}
+
+function toKigaliDateTime(
+  date: string,
+  time: string,
+  endOfMinute = false,
+) {
+  const seconds = endOfMinute ? '59.999' : '00.000';
+
+  return new Date(
+    `${date}T${time}:${seconds}${KIGALI_UTC_OFFSET}`,
+  );
+}
+
+function startOfKigaliDay(date: string) {
+  return toKigaliDateTime(date, '00:00');
+}
+
+function endOfKigaliDay(date: string) {
+  return toKigaliDateTime(date, '23:59', true);
 }
 
 export function readableDate(value: string) {
-  return new Date(`${value}T12:00:00`).toLocaleDateString('en-US', {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: KIGALI_TIME_ZONE,
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-  });
+  }).format(
+    new Date(`${value}T12:00:00${KIGALI_UTC_OFFSET}`),
+  );
 }
 
-function startOfDay(date: Date) {
-  const next = new Date(date);
-  next.setHours(0, 0, 0, 0);
-  return next;
+function readableMonth(value: string) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: KIGALI_TIME_ZONE,
+    month: 'long',
+    year: 'numeric',
+  }).format(
+    new Date(`${value}T12:00:00${KIGALI_UTC_OFFSET}`),
+  );
 }
 
-function endOfDay(date: Date) {
-  const next = new Date(date);
-  next.setHours(23, 59, 59, 999);
-  return next;
-}
+function normalizeReportFilters(
+  input: ReportInput = {},
+): ReportFilters {
+  const today = getTodayInputDate();
+  const currentTime = getCurrentKigaliTime();
+  const preset = cleanReportPreset(input.preset);
 
-function getWeekStart(date: Date) {
-  const next = startOfDay(date);
-  const day = next.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  next.setDate(next.getDate() + diff);
-  return next;
-}
+  if (preset === 'custom') {
+    const fromDate = cleanReportDate(
+      input.fromDate,
+      today,
+    );
 
-function getMonthStart(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), 1, 0, 0, 0, 0);
-}
-
-function getMonthEnd(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth() + 1, 0, 23, 59, 59, 999);
-}
-
-export function getReportPeriod(reportDate: string, range: ReportRange) {
-  const selected = new Date(`${reportDate}T12:00:00`);
-
-  if (range === 'week') {
-    const start = getWeekStart(selected);
-    const end = endOfDay(new Date(start));
-    end.setDate(start.getDate() + 6);
+    const toDate = cleanReportDate(
+      input.toDate,
+      fromDate,
+    );
 
     return {
-      start,
-      end,
-      title: 'Weekly report',
-      label: `${readableDate(start.toISOString().slice(0, 10))} - ${readableDate(
-        end.toISOString().slice(0, 10),
-      )}`,
+      preset,
+      fromDate,
+      fromTime: cleanReportTime(
+        input.fromTime,
+        '00:00',
+      ),
+      toDate,
+      toTime: cleanReportTime(
+        input.toTime,
+        toDate === today ? currentTime : '23:59',
+      ),
     };
   }
 
-  if (range === 'month') {
-    const start = getMonthStart(selected);
-    const end = getMonthEnd(selected);
+  if (preset === 'yesterday') {
+    const yesterday = shiftDate(today, -1);
 
     return {
-      start,
-      end,
-      title: 'Monthly report',
-      label: selected.toLocaleDateString('en-US', {
-        month: 'long',
-        year: 'numeric',
-      }),
+      preset,
+      fromDate: yesterday,
+      fromTime: '00:00',
+      toDate: yesterday,
+      toTime: '23:59',
+    };
+  }
+
+  if (preset === 'week') {
+    return {
+      preset,
+      fromDate: getWeekStartDate(today),
+      fromTime: '00:00',
+      toDate: today,
+      toTime: '23:59',
+    };
+  }
+
+  if (preset === 'month') {
+    return {
+      preset,
+      fromDate: getMonthStartDate(today),
+      fromTime: '00:00',
+      toDate: today,
+      toTime: '23:59',
     };
   }
 
   return {
-    start: startOfDay(selected),
-    end: endOfDay(selected),
-    title: 'Daily report',
-    label: readableDate(reportDate),
+    preset: 'today',
+    fromDate: today,
+    fromTime: '00:00',
+    toDate: today,
+    toTime: '23:59',
   };
 }
 
-function isInsidePeriod(value: Date, start: Date, end: Date) {
-  return value.getTime() >= start.getTime() && value.getTime() <= end.getTime();
+export function getReportPeriod(
+  input: ReportInput = {},
+) {
+  const filters = normalizeReportFilters(input);
+
+  if (filters.preset === 'custom') {
+    const start = toKigaliDateTime(
+      filters.fromDate,
+      filters.fromTime,
+    );
+
+    const requestedEnd = toKigaliDateTime(
+      filters.toDate,
+      filters.toTime,
+      true,
+    );
+
+    const hasInvalidRange =
+      requestedEnd.getTime() < start.getTime();
+
+    const end = hasInvalidRange
+      ? new Date(start.getTime() - 1)
+      : requestedEnd;
+
+    const sameDate =
+      filters.fromDate === filters.toDate;
+
+    return {
+      filters,
+      start,
+      end,
+      title: 'Custom report',
+      label: sameDate
+        ? `${readableDate(filters.fromDate)} / ${filters.fromTime} – ${filters.toTime}`
+        : `${readableDate(filters.fromDate)} ${filters.fromTime} – ${readableDate(filters.toDate)} ${filters.toTime}`,
+      fileLabel: `${filters.fromDate}-${filters.fromTime.replace(':', '')}-to-${filters.toDate}-${filters.toTime.replace(':', '')}`,
+      error: hasInvalidRange
+        ? 'The end date and time must be after the start date and time.'
+        : null,
+    };
+  }
+
+  if (filters.preset === 'yesterday') {
+    return {
+      filters,
+      start: startOfKigaliDay(filters.fromDate),
+      end: endOfKigaliDay(filters.toDate),
+      title: 'Yesterday',
+      label: readableDate(filters.fromDate),
+      fileLabel: filters.fromDate,
+      error: null,
+    };
+  }
+
+  if (filters.preset === 'week') {
+    return {
+      filters,
+      start: startOfKigaliDay(filters.fromDate),
+      end: endOfKigaliDay(filters.toDate),
+      title: 'This week',
+      label: `${readableDate(filters.fromDate)} – ${readableDate(filters.toDate)}`,
+      fileLabel: `${filters.fromDate}-to-${filters.toDate}`,
+      error: null,
+    };
+  }
+
+  if (filters.preset === 'month') {
+    return {
+      filters,
+      start: startOfKigaliDay(filters.fromDate),
+      end: endOfKigaliDay(filters.toDate),
+      title: 'This month',
+      label: readableMonth(filters.toDate),
+      fileLabel: filters.toDate.slice(0, 7),
+      error: null,
+    };
+  }
+
+  return {
+    filters,
+    start: startOfKigaliDay(filters.fromDate),
+    end: endOfKigaliDay(filters.toDate),
+    title: 'Today',
+    label: readableDate(filters.fromDate),
+    fileLabel: filters.fromDate,
+    error: null,
+  };
 }
 
-function productStockValue(product: typeof products.$inferSelect) {
-  return Number(product.quantity || 0) * Number(product.sellingPrice || 0);
-}
+export async function getReport(
+  input: ReportInput = {},
+) {
+  const period = getReportPeriod(input);
 
-export async function getReport(reportDate: string, rangeValue: string | undefined | null) {
-  const selectedDate = cleanReportDate(reportDate);
-  const range = cleanReportRange(rangeValue);
-  const period = getReportPeriod(selectedDate, range);
-
-  const [saleList, expenseList, paymentList, productList, openDrawerList] = await Promise.all([
-    db.select().from(sales),
-    db.select().from(expenses),
-    db
-      .select()
-      .from(salePayments)
-      .where(
-        eq(
-          salePayments.isActive,
-          true,
-        ),
-      ),
-    db.select().from(products).where(eq(products.status, 'ACTIVE')),
-    db
-      .select()
-      .from(cashDrawers)
-      .where(eq(cashDrawers.status, 'OPEN'))
-      .orderBy(desc(cashDrawers.openedAt))
-      .limit(1),
-  ]);
-
-  const openDrawer = openDrawerList[0];
-
-  const allSaleIds = saleList.map((sale) => sale.id);
-  const allItemList =
-    allSaleIds.length > 0
-      ? await db.select().from(saleItems).where(inArray(saleItems.saleId, allSaleIds))
-      : [];
-
-  const drawerMovementList = openDrawer
-    ? await db
+  const [saleList, expenseList, paymentList] =
+    await Promise.all([
+      db
         .select()
-        .from(cashDrawerMovements)
-        .where(eq(cashDrawerMovements.drawerId, openDrawer.id))
-    : [];
+        .from(sales)
+        .where(
+          and(
+            gte(sales.saleDate, period.start),
+            lte(sales.saleDate, period.end),
+          ),
+        ),
 
-  const filteredSales = saleList.filter((sale) =>
-    isInsidePeriod(sale.saleDate, period.start, period.end),
+      db
+        .select()
+        .from(expenses)
+        .where(
+          and(
+            gte(expenses.expenseDate, period.start),
+            lte(expenses.expenseDate, period.end),
+          ),
+        ),
+
+      db
+        .select()
+        .from(salePayments)
+        .where(
+          and(
+            eq(salePayments.isActive, true),
+            gte(salePayments.paidAt, period.start),
+            lte(salePayments.paidAt, period.end),
+          ),
+        ),
+    ]);
+
+  const saleIds = saleList.map(
+    (sale) => sale.id,
   );
 
-  const filteredExpenses = expenseList.filter((expense) =>
-    isInsidePeriod(expense.expenseDate, period.start, period.end),
-  );
+  let itemList: Array<
+    typeof saleItems.$inferSelect
+  > = [];
 
-  const filteredPayments =
-    paymentList.filter(
-      (payment) =>
-        isInsidePeriod(
-          payment.paidAt,
-          period.start,
-          period.end,
+  if (saleIds.length > 0) {
+    itemList = await db
+      .select()
+      .from(saleItems)
+      .where(
+        inArray(
+          saleItems.saleId,
+          saleIds,
         ),
+      );
+  }
+
+  const salesBeforeDiscount =
+    saleList.reduce(
+      (sum, sale) =>
+        sum +
+        Number(
+          sale.subtotalAmount,
+        ),
+      0,
     );
 
-  const filteredSaleIds =
-    filteredSales.map(
-      (sale) =>
-        sale.id,
-    );
-
-  const itemList =
-    allItemList.filter(
-      (item) =>
-        filteredSaleIds.includes(
-          item.saleId,
+  const discountTotal =
+    saleList.reduce(
+      (sum, sale) =>
+        sum +
+        Number(
+          sale.discountAmount,
         ),
+      0,
     );
 
   const salesTotal =
-    filteredSales.reduce(
+    saleList.reduce(
       (sum, sale) =>
         sum +
         Number(
@@ -215,51 +468,52 @@ export async function getReport(reportDate: string, rangeValue: string | undefin
       0,
     );
 
-  /*
-   * These two values preserve the existing report
-   * meaning: money actually APPLIED to sales.
-   */
-  const salePaymentsTotal =
-    filteredPayments
-      .filter(
-        (payment) =>
-          payment.paymentType ===
-          'AT_SALE',
-      )
-      .reduce(
-        (sum, payment) =>
-          sum +
+  const costOfItemsSold =
+    itemList.reduce(
+      (sum, item) =>
+        sum +
+        Number(
+          item.unitCost,
+        ) *
           Number(
-            payment.appliedAmount,
+            item.quantity,
           ),
-        0,
-      );
+      0,
+    );
 
-  const debtPaid =
-    filteredPayments
-      .filter(
-        (payment) =>
-          payment.paymentType ===
-          'LATER_PAYMENT',
-      )
-      .reduce(
-        (sum, payment) =>
-          sum +
-          Number(
-            payment.appliedAmount,
-          ),
-        0,
-      );
+  const grossProfit =
+    salesTotal -
+    costOfItemsSold;
+
+  const expensesTotal =
+    expenseList.reduce(
+      (sum, expense) =>
+        sum +
+        Number(
+          expense.amount,
+        ),
+      0,
+    );
 
   /*
-   * Money received is actual customer money retained:
-   * gross received minus money returned/refunded.
+   * Customer money intentionally retained above the
+   * amount applied to a sale is business income.
    *
-   * By the ledger constraint this equals:
-   * applied to sale + extra intentionally kept.
+   * We tie it to the sale period so an old sale does not
+   * suddenly change today's sales profit just because a
+   * payment happened later.
+   */
+  const netProfit =
+    grossProfit -
+    expensesTotal;
+
+  /*
+   * Money received follows payment time, not sale time.
+   * This correctly includes a later payment received today
+   * for a sale that happened on an earlier day.
    */
   const moneyReceived =
-    filteredPayments.reduce(
+    paymentList.reduce(
       (sum, payment) =>
         sum +
         Number(
@@ -271,179 +525,278 @@ export async function getReport(reportDate: string, rangeValue: string | undefin
       0,
     );
 
-  const creditGiven = filteredSales.reduce((sum, sale) => sum + Number(sale.balanceAmount), 0);
-  const expensesTotal = filteredExpenses.reduce((sum, expense) => sum + Number(expense.amount), 0);
+  const stillUnpaid =
+    saleList.reduce(
+      (sum, sale) =>
+        sum +
+        Number(
+          sale.balanceAmount,
+        ),
+      0,
+    );
 
-  const grossProfit = itemList.reduce((sum, item) => sum + Number(item.profitAmount || 0), 0);
-  const netProfit = grossProfit - expensesTotal;
+  const unpaidSalesCount =
+    saleList.filter(
+      (sale) =>
+        Number(
+          sale.balanceAmount,
+        ) > 0,
+    ).length;
 
-  const activeProducts = productList.filter((product) => product.itemType === 'PRODUCT');
-  const stockValue = activeProducts.reduce((sum, product) => sum + productStockValue(product), 0);
-
-  const lowStock = activeProducts
-    .filter((product) => product.quantity <= product.minQuantity)
-    .slice(0, 10);
-
-  const soldProducts = itemList.reduce<Map<string, { name: string; quantity: number; total: number; profit: number }>>(
-    (map, item) => {
-      const current = map.get(item.productId) || {
-        name: item.itemName,
-        quantity: 0,
-        total: 0,
-        profit: 0,
-      };
-
-      current.quantity += item.quantity;
-      current.total += Number(item.lineTotal);
-      current.profit += Number(item.profitAmount || 0);
-      map.set(item.productId, current);
-
-      return map;
-    },
-    new Map(),
-  );
-
-  const productRows = Array.from(soldProducts.values())
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 10);
-
-  function paymentMethodNet(
+  function methodBreakdown(
     payment:
       typeof salePayments.$inferSelect,
-    method: string,
+    method:
+      (typeof PAYMENT_METHODS)[number],
   ) {
-    let total = 0;
+    const received =
+      payment.paymentMethod === method
+        ? Number(
+            payment.receivedAmount,
+          )
+        : 0;
 
-    if (
-      payment.paymentMethod ===
-      method
-    ) {
-      total +=
-        Number(
-          payment.receivedAmount,
-        );
-    }
-
-    if (
-      payment.returnMethod ===
-      method
-    ) {
-      total -=
-        Number(
-          payment.returnedAmount,
-        );
-    }
-
-    return total;
-  }
-
-  const paymentRows = [
-    'CASH',
-    'MOBILE_MONEY',
-    'BANK',
-    'CARD',
-  ].map((method) => {
-    const saleMoney =
-      filteredPayments
-        .filter(
-          (payment) =>
-            payment.paymentType ===
-            'AT_SALE',
-        )
-        .reduce(
-          (sum, payment) =>
-            sum +
-            paymentMethodNet(
-              payment,
-              method,
-            ),
-          0,
-        );
-
-    const debtMoney =
-      filteredPayments
-        .filter(
-          (payment) =>
-            payment.paymentType ===
-            'LATER_PAYMENT',
-        )
-        .reduce(
-          (sum, payment) =>
-            sum +
-            paymentMethodNet(
-              payment,
-              method,
-            ),
-          0,
-        );
+    const returned =
+      payment.returnMethod === method
+        ? Number(
+            payment.returnedAmount,
+          )
+        : 0;
 
     return {
-      method,
-      name:
-        paymentName(
-          method,
-        ),
-      saleMoney,
-      debtMoney,
-      total:
-        saleMoney +
-        debtMoney,
+      received,
+      returned,
+      net:
+        received -
+        returned,
     };
-  });
+  }
 
-  const expenseRows = filteredExpenses.reduce<Map<string, number>>((map, expense) => {
-    const current = map.get(expense.category) || 0;
-    map.set(expense.category, current + Number(expense.amount));
-    return map;
-  }, new Map());
+  const rawPaymentRows =
+    PAYMENT_METHODS.map(
+      (method) => {
+        const values =
+          paymentList.reduce(
+            (
+              totals,
+              payment,
+            ) => {
+              const value =
+                methodBreakdown(
+                  payment,
+                  method,
+                );
 
-  const expenseCategoryRows = Array.from(expenseRows.entries())
-    .map(([category, total]) => ({ category, total }))
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 10);
+              totals.received +=
+                value.received;
 
-  const drawerMovementsForExpected = drawerMovementList.filter(
-    (movement) =>
-      movement.movementType !== 'OPENING_CASH' &&
-      movement.movementType !== 'CLOSING_COUNT' &&
-      movement.movementType !== 'CASH_DIFFERENCE',
-  );
+              totals.returned +=
+                value.returned;
 
-  const drawerIn = drawerMovementsForExpected
-    .filter((movement) => movement.direction === 'IN')
-    .reduce((sum, movement) => sum + Number(movement.amount), 0);
+              totals.total +=
+                value.net;
 
-  const drawerOut = drawerMovementsForExpected
-    .filter((movement) => movement.direction === 'OUT')
-    .reduce((sum, movement) => sum + Number(movement.amount), 0);
+              if (
+                payment.paymentType ===
+                'AT_SALE'
+              ) {
+                totals.atSale +=
+                  value.net;
+              } else {
+                totals.later +=
+                  value.net;
+              }
 
-  const cashDrawerExpected = openDrawer
-    ? Number(openDrawer.openingCash) + drawerIn - drawerOut
-    : 0;
+              return totals;
+            },
+            {
+              received: 0,
+              returned: 0,
+              total: 0,
+              atSale: 0,
+              later: 0,
+            },
+          );
+
+        return {
+          method,
+          name:
+            paymentName(
+              method,
+            ),
+          ...values,
+        };
+      },
+    ).filter(
+      (row) =>
+        Math.abs(
+          row.total,
+        ) > 0.0001 ||
+        row.received > 0 ||
+        row.returned > 0,
+    );
+
+  const positivePaymentTotal =
+    rawPaymentRows.reduce(
+      (sum, row) =>
+        sum +
+        Math.max(
+          0,
+          row.total,
+        ),
+      0,
+    );
+
+  const paymentRows =
+    rawPaymentRows.map(
+      (row) => ({
+        ...row,
+        percentage:
+          row.total > 0 &&
+          positivePaymentTotal > 0
+            ? (
+                row.total /
+                positivePaymentTotal
+              ) *
+              100
+            : 0,
+      }),
+    );
+
+  const expenseMap =
+    expenseList.reduce<
+      Map<string, number>
+    >(
+      (map, expense) => {
+        map.set(
+          expense.category,
+          (
+            map.get(
+              expense.category,
+            ) || 0
+          ) +
+            Number(
+              expense.amount,
+            ),
+        );
+
+        return map;
+      },
+      new Map(),
+    );
+
+  const expenseCategoryRows =
+    Array.from(
+      expenseMap.entries(),
+    )
+      .map(
+        ([category, total]) => ({
+          category,
+          total,
+        }),
+      )
+      .sort(
+        (a, b) =>
+          b.total -
+          a.total,
+      )
+      .slice(0, 10);
+
+  const soldProducts =
+    itemList.reduce<
+      Map<
+        string,
+        {
+          name: string;
+          quantity: number;
+          total: number;
+          profit: number;
+        }
+      >
+    >(
+      (map, item) => {
+        const current =
+          map.get(
+            item.productId,
+          ) || {
+            name: item.itemName,
+            quantity: 0,
+            total: 0,
+            profit: 0,
+          };
+
+        const itemCost =
+          Number(
+            item.unitCost,
+          ) *
+          Number(
+            item.quantity,
+          );
+
+        const itemProfit =
+          Number(
+            item.profitAmount ||
+              0,
+          );
+
+        current.quantity +=
+          Number(
+            item.quantity,
+          );
+
+        /*
+         * profitAmount already contains the sale-level
+         * discount allocation, so cost + profit gives the
+         * product's true net sales contribution.
+         */
+        current.total +=
+          itemCost +
+          itemProfit;
+
+        current.profit +=
+          itemProfit;
+
+        map.set(
+          item.productId,
+          current,
+        );
+
+        return map;
+      },
+      new Map(),
+    );
+
+  const productRows =
+    Array.from(
+      soldProducts.values(),
+    )
+      .sort(
+        (a, b) =>
+          b.total -
+          a.total,
+      )
+      .slice(0, 5);
 
   return {
-    selectedDate,
-    range,
+    filters:
+      period.filters,
     period,
-    openDrawer,
     summary: {
+      salesBeforeDiscount,
+      discountTotal,
       salesTotal,
-      moneyReceived,
-      salePayments:
-        salePaymentsTotal,
-      debtPaid,
-      creditGiven,
-      expensesTotal,
+      costOfItemsSold,
       grossProfit,
+      expensesTotal,
       netProfit,
-      salesCount: filteredSales.length,
-      lowStockCount: lowStock.length,
-      stockValue,
-      cashDrawerExpected,
+      moneyReceived,
+      stillUnpaid,
+      salesCount:
+        saleList.length,
+      unpaidSalesCount,
     },
     paymentRows,
     expenseCategoryRows,
     productRows,
-    lowStock,
   };
 }
