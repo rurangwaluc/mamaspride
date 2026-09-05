@@ -35,18 +35,6 @@ const labelClass =
   'block text-[13px] font-black text-[var(--text)]';
 
 
-const ageStages = [
-  'Newborn',
-  '0–3 months',
-  '3–6 months',
-  '6–12 months',
-  '12–24 months',
-  '2–3 years',
-  '3–5 years',
-  '5–8 years',
-  '8+ years',
-];
-
 const unitOptions = [
   { label: 'Piece', value: 'piece' },
   { label: 'Pair', value: 'pair' },
@@ -193,34 +181,30 @@ export function ProductForm({
 
             <div className="grid gap-4 md:grid-cols-2">
               <div>
-                <label
-                  htmlFor="ageStage"
-                  className={labelClass}
-                >
-                  Age / stage
-                </label>
+                <div className="flex items-center justify-between gap-3">
+                  <label
+                    htmlFor="ageStage"
+                    className={labelClass}
+                  >
+                    Age / stage
+                  </label>
 
-                <select
+                  <span className="text-[10px] font-black uppercase tracking-[0.12em] text-[var(--muted)]">
+                    Optional
+                  </span>
+                </div>
+
+                <input
                   id="ageStage"
                   name="ageStage"
+                  type="text"
+                  maxLength={60}
                   defaultValue={
                     product?.ageStage || ''
                   }
+                  placeholder="Example: 0–3 months"
                   className={`${fieldClass} mt-2`}
-                >
-                  <option value="">
-                    Not age-specific
-                  </option>
-
-                  {ageStages.map((stage) => (
-                    <option
-                      key={stage}
-                      value={stage}
-                    >
-                      {stage}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div>
