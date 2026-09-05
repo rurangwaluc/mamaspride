@@ -100,8 +100,21 @@ function getPageName(pathname: string) {
     return { eyebrow: 'Money', title: 'Money' };
   }
 
+  if (
+    pathname.startsWith('/expenses/') &&
+    pathname !== '/expenses'
+  ) {
+    return {
+      eyebrow: 'Expenses',
+      title: 'Expense details',
+    };
+  }
+
   if (pathname === '/expenses') {
-    return { eyebrow: 'Expenses', title: 'Expenses' };
+    return {
+      eyebrow: 'Expenses',
+      title: 'Expenses',
+    };
   }
 
   if (pathname === '/reports') {
